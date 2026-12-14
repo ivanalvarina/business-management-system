@@ -21,7 +21,7 @@ class PayrollVoucherBreakdown
         $itemizedDeductions = collect($item->itemizedOtherDeductions())
             ->groupBy('type')
             ->map(fn ($rows, string $type): array => [
-                'label' => PayrollItem::OTHER_DEDUCTION_LABELS[$type] ?? 'Other',
+                'label' => PayrollItem::OTHER_DEDUCTION_LABELS[$type] ?? $type,
                 'amount' => (float) collect($rows)->sum('amount'),
             ]);
 

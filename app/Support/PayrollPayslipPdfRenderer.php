@@ -214,7 +214,7 @@ class PayrollPayslipPdfRenderer
         $deductions = collect($item->itemizedOtherDeductions())
             ->groupBy('type')
             ->map(fn ($rows, string $type): array => [
-                $labels[$type] ?? 'Other',
+                $labels[$type] ?? $type,
                 (float) collect($rows)->sum(fn (array $deduction): float => $deduction['amount']),
             ])
             ->filter(fn (array $deduction): bool => $deduction[1] > 0)

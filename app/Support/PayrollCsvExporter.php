@@ -114,15 +114,16 @@ class PayrollCsvExporter
 
     private function otherDeductionBreakdown(PayrollItem $item): string
     {
-        return collect($item->itemizedOtherDeductions())
+        // Types and references are free text, so the cell must be guarded against spreadsheet formulas.
+        return $this->safeText(collect($item->itemizedOtherDeductions())
             ->filter(fn (array $deduction): bool => $deduction['amount'] > 0)
             ->map(function (array $deduction): string {
-                $label = PayrollItem::OTHER_DEDUCTION_LABELS[$deduction['type']] ?? 'Other';
+                $label = PayrollItem::OTHER_DEDUCTION_LABELS[$deduction['type']] ?? $deduction['type'];
                 $reference = filled($deduction['reference'] ?? null) ? ' #'.$deduction['reference'] : '';
 
                 return $label.$reference.': '.$this->number($deduction['amount']);
             })
-            ->implode('; ');
+            ->implode('; '));
     }
 
     /**

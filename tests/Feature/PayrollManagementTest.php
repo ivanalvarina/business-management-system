@@ -260,12 +260,33 @@ test('itemized other income is totaled server-side and added to gross pay', func
 
     $this->actingAs($user)
         ->put(route('payrolls.update', $payroll), payrollInputPayload($item->id, [
-            'other_incomes' => [['type' => 'cash_advance', 'amount' => 0, 'reference' => null, 'remarks' => null]],
+            'other_incomes' => [['type' => str_repeat('x', 51), 'amount' => 0, 'reference' => null, 'remarks' => null]],
         ]))
         ->assertSessionHasErrors(['items.0.other_incomes.0.type', 'items.0.other_incomes.0.amount']);
 });
 
-test('payroll itemized deductions reject unsupported types and zero amounts', function () {
+test('payroll itemized deductions accept typed custom types and guard them in the csv export', function () {
+    $user = userWithPermissions(['payrolls.edit', 'payrolls.export']);
+    $payroll = Payroll::factory()->create();
+    $user->companies()->attach($payroll->company_id);
+    $item = payrollItemFor($payroll);
+
+    $this->actingAs($user)
+        ->put(route('payrolls.update', $payroll), payrollInputPayload($item->id, [
+            'other_deductions' => [['type' => '=HYPERLINK("x")', 'amount' => 75, 'reference' => null, 'remarks' => null]],
+        ]))
+        ->assertSessionHasNoErrors();
+
+    expect($item->fresh()->other_deductions[0]['type'])->toBe('=HYPERLINK("x")');
+
+    $content = $this->actingAs($user)->get(route('payrolls.export', $payroll))->streamedContent();
+
+    expect($content)->toContain("'=HYPERLINK(")
+        ->and($content)->not->toContain(',=HYPERLINK(')
+        ->and($content)->not->toContain(',"=HYPERLINK(');
+});
+
+test('payroll itemized deductions reject overly long types and zero amounts', function () {
     $user = userWithPermissions('payrolls.edit');
     $payroll = Payroll::factory()->create();
     $user->companies()->attach($payroll->company_id);
@@ -273,7 +294,7 @@ test('payroll itemized deductions reject unsupported types and zero amounts', fu
 
     $payload = payrollInputPayload($item->id, [
         'other_deductions' => [[
-            'type' => 'personal_expense',
+            'type' => str_repeat('x', 51),
             'amount' => 0,
             'reference' => null,
             'remarks' => null,

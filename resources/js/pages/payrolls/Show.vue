@@ -216,8 +216,11 @@ const itemizedConfig = computed(() => itemizedKinds[itemizedKind.value]);
 const isItemizedDialogOpen = ref(false);
 const selectedItemizedRowIndex = ref<number | null>(null);
 const itemizedDraft = ref<ItemizedEntry[]>([]);
+const typeLabel = (type: string) =>
+    itemizedConfig.value.types.find((option) => option.value === type)?.label ??
+    type;
 const emptyItemizedEntry = (): ItemizedEntry => ({
-    type: itemizedConfig.value.types[0].value,
+    type: '',
     amount: '',
     reference: '',
     remarks: '',
@@ -227,7 +230,7 @@ const openItemized = (rowIndex: number, kind: ItemizedKind) => {
     selectedItemizedRowIndex.value = rowIndex;
     const entries = form.items[rowIndex][itemizedKinds[kind].list];
     itemizedDraft.value = entries.length
-        ? entries.map((entry) => ({ ...entry }))
+        ? entries.map((entry) => ({ ...entry, type: typeLabel(entry.type) }))
         : [emptyItemizedEntry()];
     isItemizedDialogOpen.value = true;
 };
@@ -258,6 +261,7 @@ const applyItemized = () => {
         .filter((entry) => amount(entry.amount) > 0)
         .map((entry) => ({
             ...entry,
+            type: entry.type.trim() || 'Other',
             amount: amount(entry.amount).toFixed(2),
             reference: entry.reference.trim(),
             remarks: entry.remarks.trim(),
@@ -1121,6 +1125,13 @@ const reopenPayroll = () => {
                 </DialogHeader>
 
                 <div class="space-y-3">
+                    <datalist id="itemized-type-options">
+                        <option
+                            v-for="option in itemizedConfig.types"
+                            :key="option.value"
+                            :value="option.label"
+                        />
+                    </datalist>
                     <div
                         v-for="(deduction, indexValue) in itemizedDraft"
                         :key="indexValue"
@@ -1136,20 +1147,14 @@ const reopenPayroll = () => {
                                 >
                                     Type
                                 </label>
-                                <select
+                                <Input
                                     :id="`deduction-type-${indexValue}`"
                                     v-model="deduction.type"
+                                    list="itemized-type-options"
                                     :disabled="!can.edit"
-                                    class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-                                >
-                                    <option
-                                        v-for="option in itemizedConfig.types"
-                                        :key="option.value"
-                                        :value="option.value"
-                                    >
-                                        {{ option.label }}
-                                    </option>
-                                </select>
+                                    maxlength="50"
+                                    placeholder="Select or type"
+                                />
                             </div>
                             <div class="space-y-1.5">
                                 <label
