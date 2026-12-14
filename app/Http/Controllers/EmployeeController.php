@@ -136,8 +136,12 @@ class EmployeeController extends Controller
 
             if ($employee->status === Employee::STATUS_INACTIVE) {
                 $this->removeFromDraftPayrolls($employee);
-            } elseif ($employee->wasChanged('basic_salary')) {
-                $this->synchronizeDraftPayrollSalary($employee, $calculator);
+            } else {
+                if ($employee->wasChanged('basic_salary')) {
+                    $this->synchronizeDraftPayrollSalary($employee, $calculator);
+                }
+
+                $this->addToDraftPayrolls($employee, $calculator);
             }
 
             $audit->recordChanges(
@@ -161,9 +165,10 @@ class EmployeeController extends Controller
         }
 
         $group = $employee->employment_type === Employee::EMPLOYMENT_CONTRACTUAL ? Payroll::GROUP_CONTRACTUAL : Payroll::GROUP_REGULAR;
-        $payrolls = Payroll::whereBelongsTo($employee->company)
+        $payrolls = Payroll::where('company_id', $employee->company_id)
             ->where('status', Payroll::STATUS_DRAFT)
             ->whereIn('payroll_group', [$group, Payroll::GROUP_MIXED])
+            ->whereDoesntHave('items', fn (Builder $query): Builder => $query->where('employee_id', $employee->id))
             ->get();
 
         if ($payrolls->isEmpty()) {

@@ -183,6 +183,27 @@ test('new active employees are added to matching draft payrolls only', function 
         ->and($finalizedPayroll->items()->count())->toBe(0);
 });
 
+test('saving an existing employee adds them to draft payrolls they are missing from without duplicates', function () {
+    $user = userWithPermissions(['employees.view', 'employees.edit']);
+    $company = Company::factory()->create();
+    $user->companies()->attach($company);
+    $employee = Employee::factory()->for($company)->create([
+        'employment_type' => Employee::EMPLOYMENT_CONTRACTUAL,
+        'pay_frequency' => Employee::PAY_FREQUENCY_SEMI_MONTHLY,
+        'status' => Employee::STATUS_ACTIVE,
+    ]);
+    $draftPayroll = Payroll::factory()->for($company)->for($user, 'creator')->create(['payroll_group' => Payroll::GROUP_CONTRACTUAL]);
+    $payload = employeePayload($company, [
+        'employee_number' => $employee->employee_number,
+        'employment_type' => Employee::EMPLOYMENT_CONTRACTUAL,
+    ]);
+
+    $this->actingAs($user)->put(route('employees.update', $employee), $payload)->assertRedirect();
+    $this->actingAs($user)->put(route('employees.update', $employee), $payload)->assertRedirect();
+
+    expect($draftPayroll->items()->sole()->employee_id)->toBe($employee->id);
+});
+
 test('authorized users can delete employees from an accessible company', function () {
     $user = userWithPermissions(['employees.view', 'employees.delete']);
     $company = Company::factory()->create();
