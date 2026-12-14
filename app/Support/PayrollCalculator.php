@@ -12,7 +12,13 @@ class PayrollCalculator
     {
         // Monthly salary and semi-monthly basic
         $monthlySalary = (float) $values['monthly_basic_salary'];
-        $periodBasicPay = $monthlySalary / 2;
+        $payrollDaysBasis = (float) $values['payroll_days_basis'];
+        $daysWorked = (float) ($values['days_worked'] ?? $payrollDaysBasis);
+
+        // Prorated for partial cutoffs (new hires, resignations); full basis = half the monthly salary
+        $periodBasicPay = $payrollDaysBasis > 0
+            ? ($monthlySalary / 2) * $daysWorked / $payrollDaysBasis
+            : $monthlySalary / 2;
 
         // Allowance is stored per semi-monthly cutoff
         $allowance = (float) ($values['allowance'] ?? 0);
@@ -57,6 +63,7 @@ class PayrollCalculator
 
         // Other earnings
         $salaryAdjustment = (float) ($values['salary_adjustment'] ?? 0);
+        $otherIncome = (float) ($values['other_income'] ?? 0);
 
         // Gross pay includes allowance separately
         $grossPay = $periodBasicPay
@@ -64,7 +71,8 @@ class PayrollCalculator
             + $regularOtPay
             + $specialHolidayPay
             + $regularHolidayPay
-            + $salaryAdjustment;
+            + $salaryAdjustment
+            + $otherIncome;
 
         // Government and other deductions
         $governmentDeductions =

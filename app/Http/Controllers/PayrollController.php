@@ -170,27 +170,31 @@ class PayrollController extends Controller
                     ->firstOrFail();
                 $inputs = collect($submittedItem)->only(PayrollItem::INPUT_FIELDS)->all();
 
-                if (array_key_exists('other_deductions', $submittedItem)) {
-                    $submittedDeductions = $submittedItem['other_deductions'] ?? [];
-                    $inputs['other_deductions'] = [];
+                foreach (['other_deductions' => 'other_deduction', 'other_incomes' => 'other_income'] as $listField => $totalField) {
+                    if (! array_key_exists($listField, $submittedItem)) {
+                        continue;
+                    }
 
-                    if (is_array($submittedDeductions)) {
-                        foreach ($submittedDeductions as $deduction) {
-                            if (! is_array($deduction)) {
+                    $submittedEntries = $submittedItem[$listField] ?? [];
+                    $inputs[$listField] = [];
+
+                    if (is_array($submittedEntries)) {
+                        foreach ($submittedEntries as $entry) {
+                            if (! is_array($entry)) {
                                 continue;
                             }
 
-                            $inputs['other_deductions'][] = [
-                                'type' => $deduction['type'],
-                                'amount' => number_format((float) $deduction['amount'], 2, '.', ''),
-                                'reference' => $deduction['reference'] ?? null,
-                                'remarks' => $deduction['remarks'] ?? null,
+                            $inputs[$listField][] = [
+                                'type' => $entry['type'],
+                                'amount' => number_format((float) $entry['amount'], 2, '.', ''),
+                                'reference' => $entry['reference'] ?? null,
+                                'remarks' => $entry['remarks'] ?? null,
                             ];
                         }
                     }
 
-                    $inputs['other_deduction'] = number_format(
-                        collect($inputs['other_deductions'])->sum(fn (array $deduction): float => (float) $deduction['amount']),
+                    $inputs[$totalField] = number_format(
+                        collect($inputs[$listField])->sum(fn (array $entry): float => (float) $entry['amount']),
                         2,
                         '.',
                         '',

@@ -40,18 +40,13 @@ import {
 } from '@/routes/payrolls/payslips';
 import { show as payrollRegister } from '@/routes/payrolls/register';
 
-type OtherDeductionType =
-    | 'cash_advance'
-    | 'company_loan'
-    | 'equipment_accountability'
-    | 'other';
-type OtherDeduction = {
-    type: OtherDeductionType;
+type ItemizedEntry = {
+    type: string;
     amount: string;
     reference: string;
     remarks: string;
 };
-type StoredOtherDeduction = Omit<OtherDeduction, 'reference' | 'remarks'> & {
+type StoredItemizedEntry = Omit<ItemizedEntry, 'reference' | 'remarks'> & {
     reference: string | null;
     remarks: string | null;
 };
@@ -86,8 +81,10 @@ type PayrollItem = {
     pagibig_contribution: string;
     withholding_tax: string;
     other_deduction: string;
-    other_deductions: StoredOtherDeduction[] | null;
+    other_deductions: StoredItemizedEntry[] | null;
     allowance: string;
+    other_income: string;
+    other_incomes: StoredItemizedEntry[] | null;
 };
 type Payroll = {
     id: number;
@@ -143,12 +140,21 @@ const inputFields = [
     'withholding_tax',
     'other_deduction',
     'allowance',
+    'other_income',
 ] as const;
 type InputField = (typeof inputFields)[number];
-type FormItem = { id: number; other_deductions: OtherDeduction[] } & Record<
-    InputField,
-    string
->;
+type FormItem = {
+    id: number;
+    other_deductions: ItemizedEntry[];
+    other_incomes: ItemizedEntry[];
+} & Record<InputField, string>;
+const toFormEntries = (entries: StoredItemizedEntry[] | null) =>
+    entries?.map((entry) => ({
+        ...entry,
+        amount: String(entry.amount),
+        reference: entry.reference ?? '',
+        remarks: entry.remarks ?? '',
+    }));
 const form = useForm<{ items: FormItem[] }>({
     items: props.payroll.items.map(
         (item) =>
@@ -157,13 +163,9 @@ const form = useForm<{ items: FormItem[] }>({
                 ...Object.fromEntries(
                     inputFields.map((field) => [field, item[field]]),
                 ),
+                other_incomes: toFormEntries(item.other_incomes) ?? [],
                 other_deductions:
-                    item.other_deductions?.map((deduction) => ({
-                        ...deduction,
-                        amount: String(deduction.amount),
-                        reference: deduction.reference ?? '',
-                        remarks: deduction.remarks ?? '',
-                    })) ??
+                    toFormEntries(item.other_deductions) ??
                     (Number(item.other_deduction || 0) > 0
                         ? [
                               {
@@ -178,82 +180,103 @@ const form = useForm<{ items: FormItem[] }>({
     ),
 });
 
-const otherDeductionTypes: Array<{
-    value: OtherDeductionType;
-    label: string;
-}> = [
-    { value: 'cash_advance', label: 'Cash Advance' },
-    { value: 'company_loan', label: 'Company Loan' },
-    {
-        value: 'equipment_accountability',
-        label: 'Equipment / Accountability',
+const itemizedKinds = {
+    deductions: {
+        list: 'other_deductions',
+        total: 'other_deduction',
+        title: 'Other deductions',
+        noun: 'deduction',
+        types: [
+            { value: 'cash_advance', label: 'Cash Advance' },
+            { value: 'company_loan', label: 'Company Loan' },
+            {
+                value: 'equipment_accountability',
+                label: 'Equipment / Accountability',
+            },
+            { value: 'other', label: 'Other' },
+        ],
     },
-    { value: 'other', label: 'Other' },
-];
-const isOtherDeductionDialogOpen = ref(false);
-const selectedDeductionRowIndex = ref<number | null>(null);
-const deductionDraft = ref<OtherDeduction[]>([]);
-const emptyOtherDeduction = (): OtherDeduction => ({
-    type: 'cash_advance',
+    incomes: {
+        list: 'other_incomes',
+        total: 'other_income',
+        title: 'Other income',
+        noun: 'income',
+        types: [
+            { value: 'incentive', label: 'Incentive' },
+            { value: 'bonus', label: 'Bonus' },
+            { value: 'commission', label: 'Commission' },
+            { value: 'reimbursement', label: 'Reimbursement' },
+            { value: 'other', label: 'Other' },
+        ],
+    },
+} as const;
+type ItemizedKind = keyof typeof itemizedKinds;
+const itemizedKind = ref<ItemizedKind>('deductions');
+const itemizedConfig = computed(() => itemizedKinds[itemizedKind.value]);
+const isItemizedDialogOpen = ref(false);
+const selectedItemizedRowIndex = ref<number | null>(null);
+const itemizedDraft = ref<ItemizedEntry[]>([]);
+const emptyItemizedEntry = (): ItemizedEntry => ({
+    type: itemizedConfig.value.types[0].value,
     amount: '',
     reference: '',
     remarks: '',
 });
-const openOtherDeductions = (rowIndex: number) => {
-    selectedDeductionRowIndex.value = rowIndex;
-    deductionDraft.value = form.items[rowIndex].other_deductions.length
-        ? form.items[rowIndex].other_deductions.map((deduction) => ({
-              ...deduction,
-          }))
-        : [emptyOtherDeduction()];
-    isOtherDeductionDialogOpen.value = true;
+const openItemized = (rowIndex: number, kind: ItemizedKind) => {
+    itemizedKind.value = kind;
+    selectedItemizedRowIndex.value = rowIndex;
+    const entries = form.items[rowIndex][itemizedKinds[kind].list];
+    itemizedDraft.value = entries.length
+        ? entries.map((entry) => ({ ...entry }))
+        : [emptyItemizedEntry()];
+    isItemizedDialogOpen.value = true;
 };
-const setOtherDeductionDialogOpen = (open: boolean) => {
-    isOtherDeductionDialogOpen.value = open;
+const setItemizedDialogOpen = (open: boolean) => {
+    isItemizedDialogOpen.value = open;
 
     if (!open) {
-        selectedDeductionRowIndex.value = null;
-        deductionDraft.value = [];
+        selectedItemizedRowIndex.value = null;
+        itemizedDraft.value = [];
     }
 };
-const addOtherDeduction = () => {
-    deductionDraft.value.push(emptyOtherDeduction());
+const addItemizedEntry = () => {
+    itemizedDraft.value.push(emptyItemizedEntry());
 };
-const removeOtherDeduction = (indexValue: number) => {
-    deductionDraft.value.splice(indexValue, 1);
+const removeItemizedEntry = (indexValue: number) => {
+    itemizedDraft.value.splice(indexValue, 1);
 
-    if (deductionDraft.value.length === 0) {
-        deductionDraft.value.push(emptyOtherDeduction());
+    if (itemizedDraft.value.length === 0) {
+        itemizedDraft.value.push(emptyItemizedEntry());
     }
 };
-const applyOtherDeductions = () => {
-    if (selectedDeductionRowIndex.value === null) {
+const applyItemized = () => {
+    if (selectedItemizedRowIndex.value === null) {
         return;
     }
 
-    const deductions = deductionDraft.value
-        .filter((deduction) => amount(deduction.amount) > 0)
-        .map((deduction) => ({
-            ...deduction,
-            amount: amount(deduction.amount).toFixed(2),
-            reference: deduction.reference.trim(),
-            remarks: deduction.remarks.trim(),
+    const entries = itemizedDraft.value
+        .filter((entry) => amount(entry.amount) > 0)
+        .map((entry) => ({
+            ...entry,
+            amount: amount(entry.amount).toFixed(2),
+            reference: entry.reference.trim(),
+            remarks: entry.remarks.trim(),
         }));
-    const formItem = form.items[selectedDeductionRowIndex.value];
-    formItem.other_deductions = deductions;
-    formItem.other_deduction = deductions
-        .reduce((total, deduction) => total + amount(deduction.amount), 0)
+    const formItem = form.items[selectedItemizedRowIndex.value];
+    formItem[itemizedConfig.value.list] = entries;
+    formItem[itemizedConfig.value.total] = entries
+        .reduce((total, entry) => total + amount(entry.amount), 0)
         .toFixed(2);
-    setOtherDeductionDialogOpen(false);
+    setItemizedDialogOpen(false);
 };
-const selectedDeductionEmployee = computed(() =>
-    selectedDeductionRowIndex.value === null
+const selectedItemizedEmployee = computed(() =>
+    selectedItemizedRowIndex.value === null
         ? null
-        : props.payroll.items[selectedDeductionRowIndex.value],
+        : props.payroll.items[selectedItemizedRowIndex.value],
 );
-const deductionDraftTotal = computed(() =>
-    deductionDraft.value.reduce(
-        (total, deduction) => total + Number(deduction.amount || 0),
+const itemizedDraftTotal = computed(() =>
+    itemizedDraft.value.reduce(
+        (total, entry) => total + Number(entry.amount || 0),
         0,
     ),
 );
@@ -325,7 +348,13 @@ const amount = (value: string | number) => Number(value || 0);
 const calculate = (item: PayrollItem, values: FormItem) => {
     // Basic salary
     const monthlyBasic = amount(item.monthly_basic_salary);
-    const basic = monthlyBasic / 2;
+    const payrollDaysBasis = amount(item.payroll_days_basis);
+    // Prorated for partial cutoffs (new hires, resignations); must match PayrollCalculator
+    const basic =
+        payrollDaysBasis > 0
+            ? ((monthlyBasic / 2) * amount(values.days_worked)) /
+              payrollDaysBasis
+            : monthlyBasic / 2;
 
     // Allowance
     const allowance = amount(values.allowance);
@@ -333,7 +362,6 @@ const calculate = (item: PayrollItem, values: FormItem) => {
 
     // Payroll divisors
     const monthlyDivisor = amount(item.monthly_workdays_divisor);
-    const payrollDaysBasis = amount(item.payroll_days_basis);
     const hoursPerDay = amount(item.hours_per_day);
 
     // Daily and hourly rates (including allowance)
@@ -374,7 +402,8 @@ const calculate = (item: PayrollItem, values: FormItem) => {
         regularOt +
         holiday130 +
         holiday200 +
-        salaryAdjustment;
+        salaryAdjustment +
+        amount(values.other_income);
 
     // Government and other deductions
     const governmentDeductions =
@@ -446,7 +475,7 @@ type Column = {
     label: string;
     w: number;
     views?: PayrollView[];
-    kind: 'input' | 'calc' | 'payslip' | 'deductions';
+    kind: 'input' | 'calc' | 'payslip' | ItemizedKind;
     field?: InputField;
     calc?: keyof CalcResult;
     sub?: keyof CalcResult;
@@ -541,6 +570,13 @@ const columns: Column[] = [
         views: ['earnings'],
         kind: 'input',
         field: 'allowance',
+    },
+    {
+        id: 'other_income',
+        label: 'Other income',
+        w: 132,
+        views: ['earnings'],
+        kind: 'incomes',
     },
     {
         id: 'gross',
@@ -640,9 +676,9 @@ const errorFor = (rowIndex: number, column: Column) =>
               `items.${rowIndex}.${column.field}` as keyof typeof form.errors
           ]
         : undefined;
-const otherDeductionErrorFor = (rowIndex: number) =>
+const itemizedErrorFor = (rowIndex: number, kind: ItemizedKind) =>
     Object.entries(form.errors).find(([key]) =>
-        key.startsWith(`items.${rowIndex}.other_deductions`),
+        key.startsWith(`items.${rowIndex}.${itemizedKinds[kind].list}`),
     )?.[1];
 const subClass = (column: Column) =>
     column.subTone === 'destructive'
@@ -925,9 +961,12 @@ const reopenPayroll = () => {
                                         </Button>
                                     </template>
 
-                                    <!-- Itemized other deductions -->
+                                    <!-- Itemized other deductions / income -->
                                     <template
-                                        v-else-if="column.kind === 'deductions'"
+                                        v-else-if="
+                                            column.kind === 'deductions' ||
+                                            column.kind === 'incomes'
+                                        "
                                     >
                                         <Button
                                             type="button"
@@ -935,7 +974,10 @@ const reopenPayroll = () => {
                                             size="sm"
                                             class="h-auto min-h-7 w-full justify-end gap-1 px-1.5 py-1 text-xs tabular-nums"
                                             @click="
-                                                openOtherDeductions(rowIndex)
+                                                openItemized(
+                                                    rowIndex,
+                                                    column.kind,
+                                                )
                                             "
                                         >
                                             <ReceiptText class="size-3.5" />
@@ -943,29 +985,43 @@ const reopenPayroll = () => {
                                                 {{
                                                     money(
                                                         amount(
-                                                            form.items[rowIndex]
-                                                                .other_deduction,
+                                                            form.items[
+                                                                rowIndex
+                                                            ][
+                                                                itemizedKinds[
+                                                                    column.kind
+                                                                ].total
+                                                            ],
                                                         ),
                                                     )
                                                 }}
                                             </span>
                                             <span
                                                 v-if="
-                                                    form.items[rowIndex]
-                                                        .other_deductions.length
+                                                    form.items[rowIndex][
+                                                        itemizedKinds[
+                                                            column.kind
+                                                        ].list
+                                                    ].length
                                                 "
                                                 class="text-[10px] text-muted-foreground"
                                             >
                                                 ·
                                                 {{
-                                                    form.items[rowIndex]
-                                                        .other_deductions.length
+                                                    form.items[rowIndex][
+                                                        itemizedKinds[
+                                                            column.kind
+                                                        ].list
+                                                    ].length
                                                 }}
                                             </span>
                                         </Button>
                                         <InputError
                                             :message="
-                                                otherDeductionErrorFor(rowIndex)
+                                                itemizedErrorFor(
+                                                    rowIndex,
+                                                    column.kind,
+                                                )
                                             "
                                             class="text-xs"
                                         />
@@ -1049,15 +1105,15 @@ const reopenPayroll = () => {
         </form>
 
         <Dialog
-            :open="isOtherDeductionDialogOpen"
-            @update:open="setOtherDeductionDialogOpen"
+            :open="isItemizedDialogOpen"
+            @update:open="setItemizedDialogOpen"
         >
             <DialogScrollContent class="sm:max-w-3xl">
                 <DialogHeader>
-                    <DialogTitle>Other deductions</DialogTitle>
+                    <DialogTitle>{{ itemizedConfig.title }}</DialogTitle>
                     <DialogDescription>
-                        Add the deduction type and amount for
-                        {{ selectedDeductionEmployee?.employee_name }}.
+                        Add the {{ itemizedConfig.noun }} type and amount for
+                        {{ selectedItemizedEmployee?.employee_name }}.
                         <template v-if="can.edit">
                             Empty or zero-amount rows will not be saved.
                         </template>
@@ -1066,7 +1122,7 @@ const reopenPayroll = () => {
 
                 <div class="space-y-3">
                     <div
-                        v-for="(deduction, indexValue) in deductionDraft"
+                        v-for="(deduction, indexValue) in itemizedDraft"
                         :key="indexValue"
                         class="rounded-lg border bg-muted/20 p-3"
                     >
@@ -1087,7 +1143,7 @@ const reopenPayroll = () => {
                                     class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
                                 >
                                     <option
-                                        v-for="option in otherDeductionTypes"
+                                        v-for="option in itemizedConfig.types"
                                         :key="option.value"
                                         :value="option.value"
                                     >
@@ -1119,8 +1175,8 @@ const reopenPayroll = () => {
                                 variant="ghost"
                                 size="icon"
                                 class="text-destructive"
-                                aria-label="Remove deduction"
-                                @click="removeOtherDeduction(indexValue)"
+                                :aria-label="`Remove ${itemizedConfig.noun}`"
+                                @click="removeItemizedEntry(indexValue)"
                             >
                                 <Trash2 />
                             </Button>
@@ -1171,9 +1227,9 @@ const reopenPayroll = () => {
                         type="button"
                         variant="outline"
                         size="sm"
-                        @click="addOtherDeduction"
+                        @click="addItemizedEntry"
                     >
-                        <Plus /> Add deduction
+                        <Plus /> Add {{ itemizedConfig.noun }}
                     </Button>
                 </div>
 
@@ -1183,22 +1239,22 @@ const reopenPayroll = () => {
                     <div class="mr-auto text-sm">
                         <span class="text-muted-foreground">Total:</span>
                         <span class="ml-2 font-semibold tabular-nums">
-                            {{ money(deductionDraftTotal) }}
+                            {{ money(itemizedDraftTotal) }}
                         </span>
                     </div>
                     <Button
                         type="button"
                         variant="outline"
-                        @click="setOtherDeductionDialogOpen(false)"
+                        @click="setItemizedDialogOpen(false)"
                     >
                         Cancel
                     </Button>
                     <Button
                         v-if="can.edit"
                         type="button"
-                        @click="applyOtherDeductions"
+                        @click="applyItemized"
                     >
-                        Apply deductions
+                        Apply {{ itemizedConfig.title.toLowerCase() }}
                     </Button>
                 </DialogFooter>
             </DialogScrollContent>

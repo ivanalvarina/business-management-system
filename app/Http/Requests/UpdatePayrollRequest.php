@@ -52,6 +52,13 @@ class UpdatePayrollRequest extends FormRequest
             'items.*.other_deductions.*.reference' => ['nullable', 'string', 'max:100'],
             'items.*.other_deductions.*.remarks' => ['nullable', 'string', 'max:255'],
             'items.*.allowance' => ['required', 'numeric', 'decimal:0,2', 'min:0', 'max:9999999999999.99'],
+            'items.*.other_income' => ['sometimes', 'numeric', 'decimal:0,2', 'min:0', 'max:9999999999999.99'],
+            'items.*.other_incomes' => ['nullable', 'array', 'max:20'],
+            'items.*.other_incomes.*' => ['array:type,amount,reference,remarks'],
+            'items.*.other_incomes.*.type' => ['required', 'string', Rule::in(array_keys(PayrollItem::OTHER_INCOME_LABELS))],
+            'items.*.other_incomes.*.amount' => ['required', 'numeric', 'decimal:0,2', 'min:0.01', 'max:9999999999999.99'],
+            'items.*.other_incomes.*.reference' => ['nullable', 'string', 'max:100'],
+            'items.*.other_incomes.*.remarks' => ['nullable', 'string', 'max:255'],
         ];
     }
 

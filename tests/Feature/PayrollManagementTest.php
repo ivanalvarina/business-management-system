@@ -236,6 +236,35 @@ test('authorized users can save payroll inputs and computed amounts', function (
         ->and($item->net_pay)->toBe(17308.13);
 });
 
+test('itemized other income is totaled server-side and added to gross pay', function () {
+    $user = userWithPermissions('payrolls.edit');
+    $payroll = Payroll::factory()->create();
+    $user->companies()->attach($payroll->company_id);
+    $item = payrollItemFor($payroll);
+
+    $this->actingAs($user)
+        ->put(route('payrolls.update', $payroll), payrollInputPayload($item->id, [
+            'other_income' => 1,
+            'other_incomes' => [
+                ['type' => 'incentive', 'amount' => 1000, 'reference' => 'INC-01', 'remarks' => null],
+                ['type' => 'bonus', 'amount' => 250.5, 'reference' => null, 'remarks' => null],
+            ],
+        ]))
+        ->assertSessionHasNoErrors();
+
+    $item->refresh();
+    expect((float) $item->other_income)->toBe(1250.5)
+        ->and($item->gross_pay)->toBe(16250.5)
+        ->and($item->net_pay)->toBe(16250.5)
+        ->and($item->itemizedOtherIncomes()[0])->toBe(['type' => 'incentive', 'amount' => 1000.0, 'reference' => 'INC-01', 'remarks' => null]);
+
+    $this->actingAs($user)
+        ->put(route('payrolls.update', $payroll), payrollInputPayload($item->id, [
+            'other_incomes' => [['type' => 'cash_advance', 'amount' => 0, 'reference' => null, 'remarks' => null]],
+        ]))
+        ->assertSessionHasErrors(['items.0.other_incomes.0.type', 'items.0.other_incomes.0.amount']);
+});
+
 test('payroll itemized deductions reject unsupported types and zero amounts', function () {
     $user = userWithPermissions('payrolls.edit');
     $payroll = Payroll::factory()->create();
@@ -527,7 +556,7 @@ test('authorized users can export an Excel-compatible payroll report with totals
 
     expect($content)->toContain('Employee No.', 'EMP-CSV-001', "'=2+2", 'Cash advance #CA-009: 750.00')
         ->and($totalRow[1])->toBe('TOTAL')
-        ->and($totalRow[25])->toBe('15000.00');
+        ->and($totalRow[26])->toBe('15000.00');
 });
 
 test('payroll data is restricted to assigned companies', function () {

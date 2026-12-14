@@ -89,6 +89,8 @@ class Payroll extends Model
             'other_deduction' => 0,
             'other_deductions' => [],
             'allowance' => 0,
+            'other_income' => 0,
+            'other_incomes' => [],
         ];
 
         return $this->items()->create([

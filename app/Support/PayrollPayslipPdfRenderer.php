@@ -126,7 +126,8 @@ class PayrollPayslipPdfRenderer
         foreach ($earnings as $i => [$label, $amount, $qty]) {
             $this->line($pdf, $left, $y + ($i * 5), $label, $this->amount($amount), '('.$this->number($qty).')');
         }
-        $this->line($pdf, $left, $y + 33, 'Sal Adj (+/-)', $this->amount($item->salary_adjustment));
+        $this->line($pdf, $left, $y + 30, 'Other Income', $this->amount($item->other_income));
+        $this->line($pdf, $left, $y + 35, 'Sal Adj (+/-)', $this->amount($item->salary_adjustment));
 
         // Deductions (right)
         $deductions = [

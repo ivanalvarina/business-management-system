@@ -30,16 +30,34 @@ test('it calculates the client semi-monthly payroll format', function () {
 
     expect($result)
         ->period_basic_pay->toBe(15000.0)
-        ->daily_rate->toBe(1153.85)
-        ->hourly_rate->toBe(144.23)
-        ->absence_deduction->toBe(1153.85)
-        ->late_deduction->toBe(288.46)
-        ->regular_ot_pay->toBe(540.87)
-        ->special_holiday_pay->toBe(1500.0)
+        ->daily_rate->toBe(1192.31)
+        ->hourly_rate->toBe(149.04)
+        ->absence_deduction->toBe(1192.31)
+        ->late_deduction->toBe(298.08)
+        ->regular_ot_pay->toBe(558.89)
+        ->special_holiday_pay->toBe(1550.0)
         ->special_holiday_ot_pay->toBe(0.0)
-        ->regular_holiday_pay->toBe(2307.69)
+        ->regular_holiday_pay->toBe(2384.62)
         ->regular_holiday_ot_pay->toBe(0.0)
-        ->gross_pay->toBe(20203.56)
-        ->total_deductions->toBe(2992.31)
-        ->net_pay->toBe(17211.25);
+        ->gross_pay->toBe(20348.51)
+        ->total_deductions->toBe(3040.38)
+        ->net_pay->toBe(17308.13);
+});
+
+test('it prorates basic pay by worked days for a partial cutoff', function () {
+    $result = (new PayrollCalculator)->calculate([
+        'monthly_basic_salary' => 18000,
+        'hours_per_day' => 8,
+        'payroll_days_basis' => 13,
+        'monthly_workdays_divisor' => 26,
+        'regular_ot_multiplier' => 1.25,
+        'special_holiday_multiplier' => 1.30,
+        'regular_holiday_multiplier' => 2.00,
+        'days_worked' => 3,
+    ]);
+
+    expect($result)
+        ->period_basic_pay->toBe(2076.92)
+        ->gross_pay->toBe(2076.92)
+        ->net_pay->toBe(2076.92);
 });

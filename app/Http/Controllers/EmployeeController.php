@@ -205,7 +205,7 @@ class EmployeeController extends Controller
                         'special_holiday_ot_multiplier',
                         'regular_holiday_multiplier',
                         'regular_holiday_ot_multiplier',
-                        ...array_values(array_diff(PayrollItem::INPUT_FIELDS, ['other_deductions'])),
+                        ...array_values(array_diff(PayrollItem::INPUT_FIELDS, ['other_deductions', 'other_incomes'])),
                     ]),
                     'monthly_basic_salary' => $employee->basic_salary,
                 ];

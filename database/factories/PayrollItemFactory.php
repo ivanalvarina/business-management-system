@@ -24,7 +24,7 @@ class PayrollItemFactory extends Factory
         $values = [
             'monthly_basic_salary' => 30000,
             ...PayrollSetting::defaults(),
-            'days_worked' => 11,
+            'days_worked' => 13,
             'absent_days' => 0,
             'late_hours' => 0,
             'regular_ot_hours' => 0,
@@ -39,6 +39,7 @@ class PayrollItemFactory extends Factory
             'withholding_tax' => 0,
             'other_deduction' => 0,
             'allowance' => 0,
+            'other_income' => 0,
         ];
 
         return [
