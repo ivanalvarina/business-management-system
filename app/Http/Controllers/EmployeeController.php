@@ -8,6 +8,7 @@ use App\Models\Company;
 use App\Models\Employee;
 use App\Models\Payroll;
 use App\Models\PayrollItem;
+use App\Models\PayrollSetting;
 use App\Models\User;
 use App\Support\AuditLogger;
 use App\Support\PayrollCalculator;
@@ -87,17 +88,22 @@ class EmployeeController extends Controller
     /**
      * Store a newly created resource in storage.
      */
-    public function store(StoreEmployeeRequest $request, AuditLogger $audit): RedirectResponse
+    public function store(StoreEmployeeRequest $request, AuditLogger $audit, PayrollCalculator $calculator): RedirectResponse
     {
-        $employee = Employee::create($request->validated());
+        $employee = DB::transaction(function () use ($request, $audit, $calculator): Employee {
+            $employee = Employee::create($request->validated());
+            $this->addToDraftPayrolls($employee, $calculator);
 
-        $audit->record(
-            module: 'employees',
-            action: 'created',
-            subject: $employee,
-            newValues: $employee->only($this->auditedAttributes()),
-            request: $request,
-        );
+            $audit->record(
+                module: 'employees',
+                action: 'created',
+                subject: $employee,
+                newValues: $employee->only($this->auditedAttributes()),
+                request: $request,
+            );
+
+            return $employee;
+        });
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Employee created.')]);
 
         return to_route('employees.index', ['company_id' => $employee->company_id]);
@@ -146,6 +152,26 @@ class EmployeeController extends Controller
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Employee updated.')]);
 
         return to_route('employees.index', ['company_id' => $employee->company_id]);
+    }
+
+    private function addToDraftPayrolls(Employee $employee, PayrollCalculator $calculator): void
+    {
+        if ($employee->status !== Employee::STATUS_ACTIVE || $employee->pay_frequency !== Employee::PAY_FREQUENCY_SEMI_MONTHLY) {
+            return;
+        }
+
+        $group = $employee->employment_type === Employee::EMPLOYMENT_CONTRACTUAL ? Payroll::GROUP_CONTRACTUAL : Payroll::GROUP_REGULAR;
+        $payrolls = Payroll::whereBelongsTo($employee->company)
+            ->where('status', Payroll::STATUS_DRAFT)
+            ->whereIn('payroll_group', [$group, Payroll::GROUP_MIXED])
+            ->get();
+
+        if ($payrolls->isEmpty()) {
+            return;
+        }
+
+        $settings = PayrollSetting::firstOrCreate(['company_id' => $employee->company_id], PayrollSetting::defaults());
+        $payrolls->each(fn (Payroll $payroll) => $payroll->addEmployee($employee, $settings, $calculator));
     }
 
     private function removeFromDraftPayrolls(Employee $employee): void

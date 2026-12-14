@@ -124,42 +124,7 @@ class PayrollController extends Controller
                 'status' => Payroll::STATUS_DRAFT,
                 'created_by' => $request->user()->id,
             ]);
-            $employees->each(function (Employee $employee) use ($payroll, $settings, $calculator): void {
-                $values = [
-                    'monthly_basic_salary' => $employee->basic_salary,
-                    ...$settings->only(array_keys(PayrollSetting::defaults())),
-                    'days_worked' => $settings->payroll_days_basis,
-                    'absent_days' => 0,
-                    'late_hours' => 0,
-                    'regular_ot_hours' => 0,
-                    'special_holiday_hours' => 0,
-                    'special_holiday_ot_hours' => 0,
-                    'regular_holiday_hours' => 0,
-                    'regular_holiday_ot_hours' => 0,
-                    'salary_adjustment' => 0,
-                    'sss_contribution' => 0,
-                    'philhealth_contribution' => 0,
-                    'pagibig_contribution' => 0,
-                    'withholding_tax' => 0,
-                    'other_deduction' => 0,
-                    'other_deductions' => [],
-                    'allowance' => 0,
-                ];
-
-                $payroll->items()->create([
-                    'employee_id' => $employee->id,
-                    'employee_number' => $employee->employee_number,
-                    'employee_name' => $employee->fullName(),
-                    'department' => $employee->department,
-                    'job_title' => $employee->job_title,
-                    'employment_type' => $employee->employment_type,
-                    'pay_frequency' => $employee->pay_frequency,
-                    'bank_name' => $employee->bank_name,
-                    'bank_account_last_four' => $employee->bank_account_number ? substr($employee->bank_account_number, -4) : null,
-                    ...$values,
-                    ...$calculator->calculate($values),
-                ]);
-            });
+            $employees->each(fn (Employee $employee) => $payroll->addEmployee($employee, $settings, $calculator));
 
             return $payroll;
         });

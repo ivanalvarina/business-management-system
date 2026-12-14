@@ -155,6 +155,34 @@ test('updating employee salary recalculates draft payrolls without changing fina
         ->net_pay->toEqual(15000);
 });
 
+test('new active employees are added to matching draft payrolls only', function () {
+    $user = userWithPermissions(['employees.view', 'employees.create']);
+    $company = Company::factory()->create();
+    $user->companies()->attach($company);
+    $draftPayroll = Payroll::factory()->for($company)->for($user, 'creator')->create();
+    $contractualPayroll = Payroll::factory()->for($company)->for($user, 'creator')->create(['payroll_group' => Payroll::GROUP_CONTRACTUAL]);
+    $finalizedPayroll = Payroll::factory()->for($company)->for($user, 'creator')->create([
+        'period_start' => '2026-09-01',
+        'period_end' => '2026-09-15',
+        'pay_date' => '2026-09-25',
+        'status' => Payroll::STATUS_FINALIZED,
+        'finalized_by' => $user->id,
+        'finalized_at' => now(),
+    ]);
+
+    $this->actingAs($user)
+        ->post(route('employees.store'), employeePayload($company))
+        ->assertRedirect(route('employees.index', ['company_id' => $company->id]));
+
+    $employee = Employee::firstWhere('employee_number', 'EMP-0001');
+    expect($draftPayroll->items()->sole())
+        ->employee_id->toBe($employee->id)
+        ->monthly_basic_salary->toEqual(30000)
+        ->period_basic_pay->toEqual(15000)
+        ->and($contractualPayroll->items()->count())->toBe(0)
+        ->and($finalizedPayroll->items()->count())->toBe(0);
+});
+
 test('authorized users can delete employees from an accessible company', function () {
     $user = userWithPermissions(['employees.view', 'employees.delete']);
     $company = Company::factory()->create();
