@@ -157,7 +157,11 @@ const showPagination = computed(() => props.clients.links.length > 3);
                     </select>
                 </div>
 
-                <div class="flex gap-1" role="group" aria-label="Filter by status">
+                <div
+                    class="flex gap-1"
+                    role="group"
+                    aria-label="Filter by status"
+                >
                     <button
                         v-for="option in statusOptions"
                         :key="option.value"

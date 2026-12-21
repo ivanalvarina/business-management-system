@@ -12,6 +12,7 @@ use App\Models\ProductService;
 use App\Models\Quotation;
 use App\Models\QuotationItem;
 use App\Models\User;
+use App\Support\ApprovalService;
 use App\Support\AuditLogger;
 use App\Support\QuotationPdfRenderer;
 use Illuminate\Database\Eloquent\Builder;
@@ -143,6 +144,7 @@ class QuotationController extends Controller
 
         return Inertia::render('quotations/Show', [
             'quotation' => $this->quotationPayload($quotation),
+            'approvals' => $quotation->currentApprovals()->map->toPayload()->values(),
             'activityLogs' => AuditLog::recentFor($quotation),
             'can' => $this->quotationPermissions($request->user(), $quotation),
         ]);
@@ -223,25 +225,36 @@ class QuotationController extends Controller
         return to_route('quotations.index');
     }
 
-    public function submit(Request $request, Quotation $quotation, AuditLogger $audit): RedirectResponse
+    public function submit(Request $request, Quotation $quotation, ApprovalService $approvals): RedirectResponse
     {
         Gate::authorize('submit', $quotation);
 
-        return $this->transition($request, $audit, $quotation, Quotation::STATUS_FOR_APPROVAL, 'submitted_for_approval', __('Quotation submitted for approval.'));
+        $approvals->submit($quotation, $request);
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Quotation submitted for approval.')]);
+
+        return back();
     }
 
-    public function approve(Request $request, Quotation $quotation, AuditLogger $audit): RedirectResponse
+    public function approve(Request $request, Quotation $quotation, ApprovalService $approvals): RedirectResponse
     {
         Gate::authorize('approve', $quotation);
 
-        return $this->transition($request, $audit, $quotation, Quotation::STATUS_APPROVED, 'approved', __('Quotation approved.'));
+        $approvals->approve($quotation, $request);
+        Inertia::flash('toast', ['type' => 'success', 'message' => $quotation->status === Quotation::STATUS_APPROVED
+            ? __('Quotation approved.')
+            : __('Approval step recorded. Waiting for the next approver.')]);
+
+        return back();
     }
 
-    public function reject(Request $request, Quotation $quotation, AuditLogger $audit): RedirectResponse
+    public function reject(Request $request, Quotation $quotation, ApprovalService $approvals): RedirectResponse
     {
         Gate::authorize('reject', $quotation);
 
-        return $this->transition($request, $audit, $quotation, Quotation::STATUS_REJECTED, 'rejected', __('Quotation rejected.'));
+        $approvals->reject($quotation, $request);
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Quotation rejected.')]);
+
+        return back();
     }
 
     public function cancel(Request $request, Quotation $quotation, AuditLogger $audit): RedirectResponse

@@ -278,10 +278,11 @@ class PayrollPayslipPdfRenderer
         $netH = 8;    // net pay row
         $amount = 'Php '.number_format((float) $item->net_pay, 2);
 
+        $incomes = $this->voucherBreakdown->incomes($item);
         $deductions = $this->voucherBreakdown->deductions($item);
 
-        // Payroll Cutoff + Gross Pay + deductions + Total Deductions (kung meron)
-        $breakRows = 2 + count($deductions) + ($deductions !== [] ? 1 : 0);
+        // Payroll Cutoff + Gross Pay + incomes + deductions + Total Deductions (kung meron)
+        $breakRows = 2 + count($incomes) + count($deductions) + ($deductions !== [] ? 1 : 0);
 
         // ---------- Auto-fit: kasya sa kalahating A4 ----------
         $maxCopyH = 132;                        // max height ng isang copy (mm)
@@ -374,6 +375,17 @@ class PayrollPayslipPdfRenderer
         $pdf->Cell($labelW, $lineH, 'Gross Pay');
         $pdf->Cell($amountW, $lineH, $this->money($item->gross_pay), 0, 0, 'R');
         $y += $lineH;
+
+        // Other incomes already included in gross pay (e.g. 13th month)
+        foreach ($incomes as $index => $income) {
+            $label = $index === 0 ? 'Incl: '.$income['label'] : $income['label'];
+
+            $pdf->SetXY($labelX, $y);
+            $pdf->SetFont('helvetica', '', $fontSize);
+            $pdf->Cell($labelW, $lineH, $this->text($label));
+            $pdf->Cell($amountW, $lineH, $this->money($income['amount']), 0, 0, 'R');
+            $y += $lineH;
+        }
 
         // Deductions
         foreach ($deductions as $index => $deduction) {

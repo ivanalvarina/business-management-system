@@ -3,6 +3,7 @@ import { Link, useForm } from '@inertiajs/vue3';
 import { Check, Plus, Trash2 } from '@lucide/vue';
 import { computed } from 'vue';
 import PurchaseOrderController from '@/actions/App/Http/Controllers/PurchaseOrderController';
+import ItemPicker from '@/components/app/ItemPicker.vue';
 import InputError from '@/components/InputError.vue';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -434,8 +435,9 @@ const submit = () => {
                                     purchaseRequest.vendor?.vendor_name ??
                                     'Vendor to select'
                                 }}
-                                &middot; {{ purchaseRequest.request_date }}
-                                &middot; {{ purchaseRequest.items.length }}
+                                &middot;
+                                {{ purchaseRequest.request_date }} &middot;
+                                {{ purchaseRequest.items.length }}
                                 item(s)
                             </span>
                         </span>
@@ -509,23 +511,13 @@ const submit = () => {
                                 class="align-top"
                             >
                                 <td class="w-44 px-2 py-2">
-                                    <select
+                                    <ItemPicker
                                         v-model="line.product_service_id"
-                                        class="h-8 w-full rounded-md border border-input bg-background px-2 text-sm"
+                                        v-model:description="line.description"
+                                        :products="products"
+                                        compact
                                         @change="applyProduct(line)"
-                                    >
-                                        <option :value="null">
-                                            Manual line
-                                        </option>
-                                        <option
-                                            v-for="product in products"
-                                            :key="product.id"
-                                            :value="product.id"
-                                        >
-                                            {{ product.code }} -
-                                            {{ product.name }}
-                                        </option>
-                                    </select>
+                                    />
                                     <span
                                         v-if="prNoForLine(line)"
                                         class="mt-1 inline-block rounded-full bg-blue-500/10 px-2 py-0.5 text-[11px] font-medium text-blue-700 dark:text-blue-400"
@@ -551,7 +543,7 @@ const submit = () => {
                                     <textarea
                                         v-model="line.description"
                                         rows="1"
-                                        placeholder="Description"
+                                        placeholder="Item description, e.g. Dell Latitude 5450 laptop"
                                         class="field-sizing-content min-h-8 w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm"
                                     />
                                     <InputError
@@ -575,7 +567,10 @@ const submit = () => {
                                     />
                                 </td>
                                 <td class="w-20 px-2 py-2">
-                                    <Input v-model="line.unit" class="h-8 px-2" />
+                                    <Input
+                                        v-model="line.unit"
+                                        class="h-8 px-2"
+                                    />
                                     <InputError
                                         :message="
                                             error(`items.${lineIndex}.unit`)

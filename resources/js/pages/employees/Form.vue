@@ -105,7 +105,7 @@ const submit = () =>
                     <select
                         id="company_id"
                         v-model="form.company_id"
-                        class="h-9 w-full min-w-0 max-w-full truncate rounded-md border border-input bg-background px-3 text-sm"
+                        class="h-9 w-full max-w-full min-w-0 truncate rounded-md border border-input bg-background px-3 text-sm"
                     >
                         <option disabled value="">Select company</option>
 

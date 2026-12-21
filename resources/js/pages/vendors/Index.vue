@@ -186,7 +186,11 @@ const showPagination = computed(() => props.vendors.links.length > 3);
                     </select>
                 </div>
 
-                <div class="flex gap-1" role="group" aria-label="Filter by status">
+                <div
+                    class="flex gap-1"
+                    role="group"
+                    aria-label="Filter by status"
+                >
                     <button
                         v-for="option in statusOptions"
                         :key="option.value"
@@ -235,7 +239,7 @@ const showPagination = computed(() => props.vendors.links.length > 3);
                                     <div class="min-w-0">
                                         <Link
                                             :href="show(vendor.id)"
-                                            class="block whitespace-normal break-words font-medium hover:underline"
+                                            class="block font-medium break-words whitespace-normal hover:underline"
                                         >
                                             {{ vendor.vendor_name }}
                                         </Link>

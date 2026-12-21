@@ -85,13 +85,10 @@ const applyFilters = () => {
 
 let timer: ReturnType<typeof setTimeout>;
 
-watch(
-    [report, companyId, clientId, vendorId, status, dateFrom, dateTo],
-    () => {
-        clearTimeout(timer);
-        timer = setTimeout(applyFilters, 300);
-    },
-);
+watch([report, companyId, clientId, vendorId, status, dateFrom, dateTo], () => {
+    clearTimeout(timer);
+    timer = setTimeout(applyFilters, 300);
+});
 
 const setReport = (key: string) => {
     if (key === report.value) {

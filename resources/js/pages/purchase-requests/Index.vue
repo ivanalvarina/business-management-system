@@ -22,6 +22,7 @@ import {
 type PurchaseRequest = {
     id: number;
     pr_no: string;
+    request_type: 'client' | 'internal';
     request_date: string;
     date_required: string | null;
     currency: string;
@@ -176,7 +177,12 @@ const money = (currency: string, value: string) =>
                                     {{ pr.pr_no }}
                                 </Link>
                                 <p class="text-xs text-muted-foreground">
-                                    {{ pr.request_date }}
+                                    {{ pr.request_date }} ·
+                                    {{
+                                        pr.request_type === 'internal'
+                                            ? 'Internal'
+                                            : 'Client'
+                                    }}
                                 </p>
                             </td>
                             <td class="px-5 py-3.5">
@@ -273,9 +279,7 @@ const money = (currency: string, value: string) =>
             <div class="flex items-center justify-between px-1">
                 <p class="text-sm text-muted-foreground">
                     {{ purchaseRequests.total }}
-                    {{
-                        purchaseRequests.total === 1 ? 'request' : 'requests'
-                    }}
+                    {{ purchaseRequests.total === 1 ? 'request' : 'requests' }}
                 </p>
 
                 <div

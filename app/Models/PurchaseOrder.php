@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasApprovals;
 use Database\Factories\PurchaseOrderFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -11,6 +12,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 
 /**
  * @property int $id
@@ -48,6 +50,8 @@ class PurchaseOrder extends Model
 
     public const STATUS_CANCELLED = 'cancelled';
 
+    use HasApprovals;
+
     /** @use HasFactory<PurchaseOrderFactory> */
     use HasFactory;
 
@@ -73,6 +77,46 @@ class PurchaseOrder extends Model
     public function creator(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    /**
+     * @return HasMany<ReceivingReceipt, $this>
+     */
+    public function receivingReceipts(): HasMany
+    {
+        return $this->hasMany(ReceivingReceipt::class);
+    }
+
+    public function hasReceipts(): bool
+    {
+        return $this->receivingReceipts()->where('status', '!=', ReceivingReceipt::STATUS_CANCELLED)->exists();
+    }
+
+    /**
+     * Quantity received so far per PO line (cancelled receipts left out), keyed by purchase_order_item_id.
+     *
+     * @return Collection<int, string>
+     */
+    public function receivedQuantities(?int $exceptReceiptId = null): Collection
+    {
+        return ReceivingReceiptItem::query()
+            ->join('receiving_receipts', 'receiving_receipts.id', '=', 'receiving_receipt_items.receiving_receipt_id')
+            ->where('receiving_receipts.purchase_order_id', $this->id)
+            ->where('receiving_receipts.status', '!=', ReceivingReceipt::STATUS_CANCELLED)
+            ->when($exceptReceiptId !== null, fn ($query) => $query->where('receiving_receipts.id', '!=', $exceptReceiptId))
+            ->whereNotNull('receiving_receipt_items.purchase_order_item_id')
+            ->groupBy('receiving_receipt_items.purchase_order_item_id')
+            ->selectRaw('receiving_receipt_items.purchase_order_item_id as item_id, sum(receiving_receipt_items.quantity) as received')
+            ->pluck('received', 'item_id');
+    }
+
+    public function isFullyReceived(): bool
+    {
+        $received = $this->receivedQuantities();
+
+        return $this->items()->get(['id', 'quantity'])->every(
+            fn (PurchaseOrderItem $item): bool => round((float) ($received[$item->id] ?? 0), 4) >= round((float) $item->quantity, 4),
+        );
     }
 
     /**

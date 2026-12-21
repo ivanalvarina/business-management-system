@@ -49,12 +49,12 @@ class PurchaseOrderPolicy
 
     public function approve(User $user, PurchaseOrder $purchaseOrder): bool
     {
-        return $user->can('purchase-orders.approve') && $user->canAccessCompany($purchaseOrder->company);
+        return $purchaseOrder->canBeDecidedBy($user, 'approve');
     }
 
     public function reject(User $user, PurchaseOrder $purchaseOrder): bool
     {
-        return $user->can('purchase-orders.reject') && $user->canAccessCompany($purchaseOrder->company);
+        return $purchaseOrder->canBeDecidedBy($user, 'reject');
     }
 
     public function print(User $user, PurchaseOrder $purchaseOrder): bool

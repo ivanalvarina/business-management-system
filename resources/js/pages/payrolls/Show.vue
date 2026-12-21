@@ -202,6 +202,7 @@ const itemizedKinds = {
         title: 'Other income',
         noun: 'income',
         types: [
+            { value: '13th_month', label: '13th Month Pay' },
             { value: 'incentive', label: 'Incentive' },
             { value: 'bonus', label: 'Bonus' },
             { value: 'commission', label: 'Commission' },

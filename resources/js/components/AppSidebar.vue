@@ -33,6 +33,7 @@ import {
     SidebarMenuItem,
 } from '@/components/ui/sidebar';
 import { dashboard } from '@/routes';
+import { index as approvalWorkflowsIndex } from '@/routes/admin/approval-workflows';
 import { index as rolesIndex } from '@/routes/admin/roles';
 import { index as usersIndex } from '@/routes/admin/users';
 import { index as auditLogsIndex } from '@/routes/audit-logs';
@@ -209,9 +210,8 @@ const navigationSections = computed<NavSection[]>(() =>
                 },
                 {
                     title: 'Approval Workflows',
-                    href: dashboard(),
+                    href: approvalWorkflowsIndex(),
                     icon: Workflow,
-                    disabled: true,
                     permission: 'approval-workflows.view',
                 },
                 {

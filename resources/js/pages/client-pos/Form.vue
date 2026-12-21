@@ -203,7 +203,9 @@ const onCompanyChange = () => {
 
 const onClientChange = () => {
     form.quotation_ids = form.quotation_ids.filter((quotationId) =>
-        filteredQuotations.value.some((quotation) => quotation.id === quotationId),
+        filteredQuotations.value.some(
+            (quotation) => quotation.id === quotationId,
+        ),
     );
     applyQuotations();
 };
@@ -367,9 +369,7 @@ const submit = () => {
                 <CardTitle class="text-base">Details</CardTitle>
             </CardHeader>
             <CardContent class="min-w-0 px-4">
-                <div
-                    class="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3"
-                >
+                <div class="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-3">
                     <div class="grid min-w-0 gap-1.5">
                         <Label for="company_id">Company</Label>
                         <select
@@ -519,8 +519,8 @@ const submit = () => {
                             >
                                 {{ quotation.currency }}
                                 {{ money(quotation.total_amount) }}
-                                &middot; {{ quotation.quotation_date }}
-                                &middot; {{ quotation.items.length }} item(s)
+                                &middot; {{ quotation.quotation_date }} &middot;
+                                {{ quotation.items.length }} item(s)
                             </span>
                         </span>
                     </label>
@@ -623,7 +623,9 @@ const submit = () => {
 
                                         <div class="min-w-0 flex-1">
                                             <select
-                                                v-model="line.product_service_id"
+                                                v-model="
+                                                    line.product_service_id
+                                                "
                                                 class="h-8 w-full rounded-md border border-input bg-background px-2 text-sm"
                                                 @change="
                                                     applyProductService(line)
@@ -721,7 +723,10 @@ const submit = () => {
 
                                 <!-- Unit -->
                                 <td class="w-20 px-2 py-2">
-                                    <Input v-model="line.unit" class="h-8 px-2" />
+                                    <Input
+                                        v-model="line.unit"
+                                        class="h-8 px-2"
+                                    />
                                     <InputError
                                         :message="
                                             form.errors[

@@ -24,6 +24,7 @@ class PayrollItem extends Model
     ];
 
     public const OTHER_INCOME_LABELS = [
+        '13th_month' => '13th Month Pay',
         'incentive' => 'Incentive',
         'bonus' => 'Bonus',
         'commission' => 'Commission',

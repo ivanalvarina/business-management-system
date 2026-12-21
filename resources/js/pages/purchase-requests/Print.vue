@@ -15,7 +15,10 @@ type PurchaseRequest = {
     pr_no: string;
     request_date: string;
     date_required: string | null;
+    request_type: 'client' | 'internal';
     client_project: string | null;
+    department: string | null;
+    purpose: string | null;
     requested_by_name: string | null;
     checked_by_name: string | null;
     noted_by_name: string | null;
@@ -135,7 +138,21 @@ setTimeout(() => window.print(), 500);
 
             <table class="mt-2 w-full table-fixed border-collapse text-[10px]">
                 <tbody>
-                    <tr>
+                    <tr v-if="purchaseRequest.request_type === 'internal'">
+                        <td class="w-24 font-bold">DEPARTMENT</td>
+                        <td class="w-2">:</td>
+                        <td class="border-b border-black">
+                            {{ purchaseRequest.department ?? '-' }}
+                        </td>
+                    </tr>
+                    <tr v-if="purchaseRequest.request_type === 'internal'">
+                        <td class="w-24 font-bold">PURPOSE</td>
+                        <td class="w-2">:</td>
+                        <td class="border-b border-black">
+                            {{ purchaseRequest.purpose ?? '-' }}
+                        </td>
+                    </tr>
+                    <tr v-else>
                         <td class="w-24 font-bold">CLIENT / PROJECT</td>
                         <td class="w-2">:</td>
                         <td class="border-b border-black">

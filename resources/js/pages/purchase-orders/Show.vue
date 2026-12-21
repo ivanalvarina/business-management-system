@@ -3,11 +3,14 @@ import { Head, Link, router } from '@inertiajs/vue3';
 import { Printer } from '@lucide/vue';
 import PurchaseOrderController from '@/actions/App/Http/Controllers/PurchaseOrderController';
 import ActivityHistoryPanel from '@/components/app/ActivityHistoryPanel.vue';
+import ApprovalTimeline from '@/components/app/ApprovalTimeline.vue';
+import type { ApprovalStep } from '@/components/app/ApprovalTimeline.vue';
 import DocumentsPanel from '@/components/app/DocumentsPanel.vue';
 import PageHeader from '@/components/app/PageHeader.vue';
 import StatusBadge from '@/components/app/StatusBadge.vue';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { askReason } from '@/lib/approvals';
 import { edit, index, print as printRoute } from '@/routes/purchase-orders';
 
 type PurchaseOrderItem = {
@@ -78,6 +81,7 @@ type ActivityLog = {
 
 const props = defineProps<{
     purchaseOrder: PurchaseOrder;
+    approvals: ApprovalStep[];
     activityLogs: ActivityLog[];
     can: {
         edit: boolean;
@@ -123,6 +127,18 @@ const statusTone = (value: string) => {
 
 const runAction = (url: string) => {
     router.patch(url, {}, { preserveScroll: true });
+};
+
+const reject = () => {
+    const remarks = askReason('purchase order');
+
+    if (remarks !== null) {
+        router.patch(
+            PurchaseOrderController.reject.url(props.purchaseOrder.id),
+            { remarks },
+            { preserveScroll: true },
+        );
+    }
 };
 
 const destroyPurchaseOrder = () => {
@@ -199,17 +215,7 @@ const formatMoney = (value: string) => {
                 >
                     Approve
                 </Button>
-                <Button
-                    v-if="can.reject"
-                    variant="outline"
-                    @click="
-                        runAction(
-                            PurchaseOrderController.reject.url(
-                                purchaseOrder.id,
-                            ),
-                        )
-                    "
-                >
+                <Button v-if="can.reject" variant="outline" @click="reject">
                     Reject
                 </Button>
                 <Button
@@ -310,7 +316,9 @@ const formatMoney = (value: string) => {
                     </div>
                     <div>
                         <dt class="text-xs text-muted-foreground">Currency</dt>
-                        <dd class="font-medium">{{ purchaseOrder.currency }}</dd>
+                        <dd class="font-medium">
+                            {{ purchaseOrder.currency }}
+                        </dd>
                     </div>
                     <div class="sm:col-span-2 lg:col-span-3">
                         <dt class="text-xs text-muted-foreground">Linked PR</dt>
@@ -486,6 +494,11 @@ const formatMoney = (value: string) => {
                 </div>
             </CardContent>
         </Card>
+
+        <ApprovalTimeline
+            :approvals="approvals"
+            :document-status="purchaseOrder.status"
+        />
 
         <DocumentsPanel
             documentable-type="purchase_order"

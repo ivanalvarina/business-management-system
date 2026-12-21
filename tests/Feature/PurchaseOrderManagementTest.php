@@ -5,6 +5,7 @@ use App\Models\ProductService;
 use App\Models\PurchaseOrder;
 use App\Models\PurchaseRequest;
 use App\Models\PurchaseRequestItem;
+use App\Models\ReceivingReceipt;
 use App\Models\User;
 use App\Models\Vendor;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -293,7 +294,6 @@ test('purchase order status transitions are controlled', function () {
     $purchaseOrder = PurchaseOrder::factory()->create([
         'company_id' => $company->id,
         'vendor_id' => $vendor->id,
-        'created_by' => $user->id,
         'status' => PurchaseOrder::STATUS_DRAFT,
     ]);
 
@@ -369,4 +369,52 @@ test('purchase order print uses company logo and print signatories', function ()
             ->where('purchaseOrder.noted_by.name', 'Rose Paguia')
             ->where('purchaseOrder.payment_terms', '30-0-0')
         );
+});
+
+test('a purchase request can only be on one open purchase order at a time', function () {
+    $user = userWithPermissions(['purchase-orders.create', 'purchase-orders.view']);
+    [$company, $vendor] = companyVendorForPurchaseOrder($user);
+    $purchaseRequest = PurchaseRequest::factory()->create([
+        'company_id' => $company->id,
+        'vendor_id' => $vendor->id,
+        'status' => PurchaseRequest::STATUS_APPROVED,
+    ]);
+    $payload = [...purchaseOrderPayload($company, $vendor), 'purchase_request_ids' => [$purchaseRequest->id]];
+
+    $this->actingAs($user)->post(route('purchase-orders.store'), $payload)->assertRedirect();
+
+    $this->actingAs($user)
+        ->post(route('purchase-orders.store'), $payload)
+        ->assertSessionHasErrors('purchase_request_ids');
+
+    $this->actingAs($user)
+        ->get(route('purchase-orders.create'))
+        ->assertInertia(fn ($page) => $page->has('purchaseRequests', 0));
+
+    PurchaseOrder::firstOrFail()->update(['status' => PurchaseOrder::STATUS_CANCELLED]);
+
+    $this->actingAs($user)->post(route('purchase-orders.store'), $payload)->assertSessionHasNoErrors();
+
+    expect(PurchaseOrder::count())->toBe(2);
+});
+
+test('purchase orders with receiving receipts cannot be cancelled', function () {
+    $user = userWithPermissions(['purchase-orders.view', 'purchase-orders.edit']);
+    [$company, $vendor] = companyVendorForPurchaseOrder($user);
+    $purchaseOrder = PurchaseOrder::factory()->create([
+        'company_id' => $company->id,
+        'vendor_id' => $vendor->id,
+        'status' => PurchaseOrder::STATUS_SENT,
+    ]);
+    ReceivingReceipt::factory()->create([
+        'company_id' => $company->id,
+        'vendor_id' => $vendor->id,
+        'purchase_order_id' => $purchaseOrder->id,
+    ]);
+
+    $this->actingAs($user)
+        ->patch(route('purchase-orders.cancel', $purchaseOrder))
+        ->assertStatus(422);
+
+    expect($purchaseOrder->fresh()->status)->toBe(PurchaseOrder::STATUS_SENT);
 });

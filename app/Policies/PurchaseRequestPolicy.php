@@ -49,12 +49,12 @@ class PurchaseRequestPolicy
 
     public function approve(User $user, PurchaseRequest $purchaseRequest): bool
     {
-        return $user->can('purchase-requests.approve') && $user->canAccessCompany($purchaseRequest->company);
+        return $purchaseRequest->canBeDecidedBy($user, 'approve');
     }
 
     public function reject(User $user, PurchaseRequest $purchaseRequest): bool
     {
-        return $user->can('purchase-requests.reject') && $user->canAccessCompany($purchaseRequest->company);
+        return $purchaseRequest->canBeDecidedBy($user, 'reject');
     }
 
     public function print(User $user, PurchaseRequest $purchaseRequest): bool

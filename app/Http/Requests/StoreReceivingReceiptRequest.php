@@ -62,8 +62,13 @@ class StoreReceivingReceiptRequest extends FormRequest
             return;
         }
 
-        if (! in_array($purchaseOrder->status, [PurchaseOrder::STATUS_APPROVED, PurchaseOrder::STATUS_SENT, PurchaseOrder::STATUS_COMPLETED], true)) {
-            $validator->errors()->add('purchase_order_id', __('Only approved, sent, or completed purchase orders can be received.'));
+        $editedReceipt = $this->route('receiving_receipt');
+        $isOwnCompletedOrder = $editedReceipt instanceof ReceivingReceipt
+            && $purchaseOrder->status === PurchaseOrder::STATUS_COMPLETED
+            && (int) $editedReceipt->purchase_order_id === (int) $purchaseOrder->id;
+
+        if (! $isOwnCompletedOrder && ! in_array($purchaseOrder->status, [PurchaseOrder::STATUS_APPROVED, PurchaseOrder::STATUS_SENT], true)) {
+            $validator->errors()->add('purchase_order_id', __('Only approved or sent purchase orders can be received.'));
         }
     }
 

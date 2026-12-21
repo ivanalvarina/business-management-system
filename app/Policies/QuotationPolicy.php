@@ -70,12 +70,12 @@ class QuotationPolicy
 
     public function approve(User $user, Quotation $quotation): bool
     {
-        return $user->can('quotations.approve') && $user->canAccessCompany($quotation->company);
+        return $quotation->canBeDecidedBy($user, 'approve');
     }
 
     public function reject(User $user, Quotation $quotation): bool
     {
-        return $user->can('quotations.reject') && $user->canAccessCompany($quotation->company);
+        return $quotation->canBeDecidedBy($user, 'reject');
     }
 
     public function print(User $user, Quotation $quotation): bool

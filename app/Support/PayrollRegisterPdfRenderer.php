@@ -384,6 +384,7 @@ class PayrollRegisterPdfRenderer
             (float) $item->absent_days,
             (float) $item->absence_deduction,
             (float) $item->salary_adjustment,
+            (float) $item->other_income,
             (float) $item->gross_pay,
             (float) $item->sss_contribution,
             (float) $item->philhealth_contribution,
@@ -402,10 +403,10 @@ class PayrollRegisterPdfRenderer
             ['', 0, 0],
             ['EARNINGS', 1, 4],
             ['ATTENDANCE', 5, 8],
-            ['GROSS', 9, 10],
-            ['DEDUCTIONS', 11, 15],
-            ['', 16, 16],
+            ['GROSS', 9, 11],
+            ['DEDUCTIONS', 12, 16],
             ['', 17, 17],
+            ['', 18, 18],
         ];
     }
 
@@ -413,7 +414,7 @@ class PayrollRegisterPdfRenderer
     private function columns(): array
     {
         return [
-            ['label' => "EMPLOYEE\n ", 'width' => 46, 'align' => 'L', 'deduction' => false],
+            ['label' => "EMPLOYEE\n ", 'width' => 30, 'align' => 'L', 'deduction' => false],
             ['label' => "BASIC\nPAY", 'width' => 21, 'align' => 'R', 'deduction' => false],
             ['label' => "REG. OT\nPAY", 'width' => 18, 'align' => 'R', 'deduction' => false],
             ['label' => "130%\nHOL./OT", 'width' => 18, 'align' => 'R', 'deduction' => false],
@@ -423,6 +424,7 @@ class PayrollRegisterPdfRenderer
             ['label' => "ABS.\nDAYS", 'width' => 11, 'align' => 'R', 'deduction' => false, 'decimals' => 1],
             ['label' => "ABSENT\nDED.", 'width' => 18, 'align' => 'R', 'deduction' => true],
             ['label' => "SALARY\nADJ.", 'width' => 17, 'align' => 'R', 'deduction' => false],
+            ['label' => "OTHER\nINCOME", 'width' => 16, 'align' => 'R', 'deduction' => false],
             ['label' => "GROSS\nPAY", 'width' => 23, 'align' => 'R', 'deduction' => false],
             ['label' => "SSS\n ", 'width' => 16, 'align' => 'R', 'deduction' => true],
             ['label' => "PHIL-\nHEALTH", 'width' => 16, 'align' => 'R', 'deduction' => true],

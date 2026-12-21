@@ -8,6 +8,7 @@ use App\Models\PurchaseRequest;
 use App\Models\Vendor;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 use Illuminate\Validation\Validator;
 
 class StorePurchaseRequestRequest extends FormRequest
@@ -25,9 +26,13 @@ class StorePurchaseRequestRequest extends FormRequest
         return [
             'company_id' => ['required', 'integer', 'exists:companies,id'],
             'vendor_id' => ['nullable', 'integer', 'exists:vendors,id'],
+            'vendor_name' => ['nullable', 'string', 'max:255'],
             'request_date' => ['required', 'date'],
             'date_required' => ['nullable', 'date', 'after_or_equal:request_date'],
-            'client_project' => ['nullable', 'string', 'max:255'],
+            'request_type' => ['required', Rule::in(PurchaseRequest::types())],
+            'client_project' => ['nullable', 'required_if:request_type,'.PurchaseRequest::TYPE_CLIENT, 'string', 'max:255'],
+            'department' => ['nullable', 'required_if:request_type,'.PurchaseRequest::TYPE_INTERNAL, 'string', 'max:255'],
+            'purpose' => ['nullable', 'required_if:request_type,'.PurchaseRequest::TYPE_INTERNAL, 'string', 'max:2000'],
             'requested_by_name' => ['nullable', 'string', 'max:255'],
             'checked_by_name' => ['nullable', 'string', 'max:255'],
             'noted_by_name' => ['nullable', 'string', 'max:255'],

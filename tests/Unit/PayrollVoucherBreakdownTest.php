@@ -63,3 +63,29 @@ test('it returns no deduction rows when every amount is zero or null', function 
 
     expect((new PayrollVoucherBreakdown)->deductions($item))->toBe([]);
 });
+
+test('it groups itemized other incomes by type', function () {
+    $item = new PayrollItem([
+        'other_income' => 15500,
+        'other_incomes' => [
+            ['type' => '13th_month', 'amount' => '15000.00', 'reference' => null, 'remarks' => null],
+            ['type' => 'bonus', 'amount' => '500.00', 'reference' => null, 'remarks' => null],
+        ],
+    ]);
+
+    expect((new PayrollVoucherBreakdown)->incomes($item))->toBe([
+        ['label' => '13th Month Pay', 'amount' => 15000.0],
+        ['label' => 'Bonus', 'amount' => 500.0],
+    ]);
+});
+
+test('it falls back to the other income total when no itemized breakdown exists', function () {
+    $item = new PayrollItem([
+        'other_income' => 15000,
+        'other_incomes' => null,
+    ]);
+
+    expect((new PayrollVoucherBreakdown)->incomes($item))->toBe([
+        ['label' => 'Other income', 'amount' => 15000.0],
+    ]);
+});

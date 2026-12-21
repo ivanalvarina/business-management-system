@@ -86,3 +86,80 @@ test('receiving receipt rejects inaccessible purchase orders and unrelated items
         ->post(route('receiving-receipts.store'), receivingReceiptPayload($purchaseOrder, $otherItem))
         ->assertSessionHasErrors('items.0.purchase_order_item_id');
 });
+
+test('receipts cannot bring a purchase order line above its ordered quantity', function () {
+    $user = userWithPermissions(['receiving-receipts.create', 'receiving-receipts.edit']);
+    [, , $purchaseOrder, $item] = receivingReceiptPurchaseOrder($user);
+    $receiveQuantity = function (string $quantity) use ($purchaseOrder, $item): array {
+        $payload = receivingReceiptPayload($purchaseOrder, $item);
+        $payload['items'][0]['quantity'] = $quantity;
+
+        return $payload;
+    };
+
+    $this->actingAs($user)->post(route('receiving-receipts.store'), $receiveQuantity('1'))->assertSessionHasNoErrors();
+
+    $this->actingAs($user)
+        ->post(route('receiving-receipts.store'), $receiveQuantity('2'))
+        ->assertSessionHasErrors(['items.0.quantity' => 'Only 1 left to receive for this item (ordered 2, already received 1).']);
+
+    $this->actingAs($user)->post(route('receiving-receipts.store'), $receiveQuantity('1'))->assertSessionHasNoErrors();
+
+    $firstReceipt = ReceivingReceipt::orderBy('id')->firstOrFail();
+
+    $this->actingAs($user)
+        ->put(route('receiving-receipts.update', $firstReceipt), $receiveQuantity('2'))
+        ->assertSessionHasErrors('items.0.quantity');
+
+    $this->actingAs($user)
+        ->put(route('receiving-receipts.update', $firstReceipt), $receiveQuantity('1'))
+        ->assertSessionHasNoErrors();
+
+    expect(ReceivingReceipt::count())->toBe(2);
+});
+
+test('a purchase order completes when everything is received and reopens when a receipt is cancelled', function () {
+    $user = userWithPermissions(['receiving-receipts.create', 'receiving-receipts.edit', 'receiving-receipts.delete']);
+    [, , $purchaseOrder, $item] = receivingReceiptPurchaseOrder($user);
+    $payload = receivingReceiptPayload($purchaseOrder, $item);
+    $payload['items'][0]['quantity'] = '1';
+
+    $this->actingAs($user)->post(route('receiving-receipts.store'), $payload)->assertSessionHasNoErrors();
+
+    expect($purchaseOrder->fresh()->status)->toBe(PurchaseOrder::STATUS_APPROVED);
+
+    $this->actingAs($user)->post(route('receiving-receipts.store'), $payload)->assertSessionHasNoErrors();
+
+    expect($purchaseOrder->fresh()->status)->toBe(PurchaseOrder::STATUS_COMPLETED);
+
+    $receipt = ReceivingReceipt::latest('id')->firstOrFail();
+
+    $this->actingAs($user)
+        ->patch(route('receiving-receipts.cancel', $receipt))
+        ->assertSessionHasErrors('remarks');
+
+    $this->actingAs($user)
+        ->patch(route('receiving-receipts.cancel', $receipt), ['remarks' => 'Wrong delivery'])
+        ->assertRedirect();
+
+    expect($receipt->fresh()->status)->toBe(ReceivingReceipt::STATUS_CANCELLED)
+        ->and($purchaseOrder->fresh()->status)->toBe(PurchaseOrder::STATUS_SENT);
+
+    $this->actingAs($user)
+        ->get(route('receiving-receipts.edit', $receipt))
+        ->assertForbidden();
+});
+
+test('completed purchase orders cannot get new receipts and are not offered in the form', function () {
+    $user = userWithPermissions('receiving-receipts.create');
+    [, , $purchaseOrder, $item] = receivingReceiptPurchaseOrder($user);
+    $purchaseOrder->update(['status' => PurchaseOrder::STATUS_COMPLETED]);
+
+    $this->actingAs($user)
+        ->post(route('receiving-receipts.store'), receivingReceiptPayload($purchaseOrder, $item))
+        ->assertSessionHasErrors('purchase_order_id');
+
+    $this->actingAs($user)
+        ->get(route('receiving-receipts.create'))
+        ->assertInertia(fn ($page) => $page->has('purchaseOrders', 0));
+});

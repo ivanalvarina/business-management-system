@@ -213,7 +213,9 @@ const showPagination = computed(() => props.purchaseOrders.links.length > 3);
                                     {{ purchaseOrder.po_no }}
                                 </Link>
                                 <p
-                                    v-if="purchaseOrder.purchase_requests.length"
+                                    v-if="
+                                        purchaseOrder.purchase_requests.length
+                                    "
                                     class="font-mono text-xs text-muted-foreground"
                                 >
                                     {{

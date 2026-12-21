@@ -87,8 +87,9 @@ const payrollDates = computed(() => {
               : new Date(year, month, 15);
     const payDate = new Date(scheduledPayDate);
     const holidayDates = new Set(
-        selectedCompany.value?.payroll_holidays.map((holiday) => holiday.date) ??
-            [],
+        selectedCompany.value?.payroll_holidays.map(
+            (holiday) => holiday.date,
+        ) ?? [],
     );
 
     while (

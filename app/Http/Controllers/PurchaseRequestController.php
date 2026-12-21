@@ -11,6 +11,7 @@ use App\Models\PurchaseRequest;
 use App\Models\PurchaseRequestItem;
 use App\Models\User;
 use App\Models\Vendor;
+use App\Support\ApprovalService;
 use App\Support\AuditLogger;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -37,12 +38,13 @@ class PurchaseRequestController extends Controller
                 'status' => $status === '' ? 'all' : $status,
             ],
             'purchaseRequests' => PurchaseRequest::query()
-                ->select(['id', 'pr_no', 'company_id', 'vendor_id', 'request_date', 'date_required', 'currency', 'status', 'total_amount'])
+                ->select(['id', 'pr_no', 'company_id', 'vendor_id', 'vendor_name', 'request_type', 'request_date', 'date_required', 'currency', 'status', 'total_amount'])
                 ->with(['company:id,company_code,company_name', 'vendor:id,vendor_code,vendor_name'])
                 ->when(! $user->hasGlobalCompanyAccess(), fn (Builder $query) => $query->whereHas('company.users', fn (Builder $query) => $query->whereKey($user->id)))
                 ->when($search !== '', fn (Builder $query) => $query->where(function (Builder $query) use ($search): void {
                     $query->where('pr_no', 'like', "%{$search}%")
                         ->orWhere('client_project', 'like', "%{$search}%")
+                        ->orWhere('vendor_name', 'like', "%{$search}%")
                         ->orWhereHas('vendor', fn (Builder $query) => $query
                             ->where('vendor_code', 'like', "%{$search}%")
                             ->orWhere('vendor_name', 'like', "%{$search}%"));
@@ -101,6 +103,7 @@ class PurchaseRequestController extends Controller
 
         return Inertia::render('purchase-requests/Show', [
             'purchaseRequest' => $this->payload($purchaseRequest),
+            'approvals' => $purchaseRequest->currentApprovals()->map->toPayload()->values(),
             'can' => $this->permissions($request->user(), $purchaseRequest),
         ]);
     }
@@ -157,25 +160,36 @@ class PurchaseRequestController extends Controller
         return to_route('purchase-requests.index');
     }
 
-    public function submit(Request $request, PurchaseRequest $purchaseRequest, AuditLogger $audit): RedirectResponse
+    public function submit(Request $request, PurchaseRequest $purchaseRequest, ApprovalService $approvals): RedirectResponse
     {
         Gate::authorize('submit', $purchaseRequest);
 
-        return $this->transition($request, $audit, $purchaseRequest, PurchaseRequest::STATUS_FOR_APPROVAL, 'submitted_for_approval', __('Purchase request submitted for approval.'));
+        $approvals->submit($purchaseRequest, $request);
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Purchase request submitted for approval.')]);
+
+        return back();
     }
 
-    public function approve(Request $request, PurchaseRequest $purchaseRequest, AuditLogger $audit): RedirectResponse
+    public function approve(Request $request, PurchaseRequest $purchaseRequest, ApprovalService $approvals): RedirectResponse
     {
         Gate::authorize('approve', $purchaseRequest);
 
-        return $this->transition($request, $audit, $purchaseRequest, PurchaseRequest::STATUS_APPROVED, 'approved', __('Purchase request approved.'));
+        $approvals->approve($purchaseRequest, $request);
+        Inertia::flash('toast', ['type' => 'success', 'message' => $purchaseRequest->status === PurchaseRequest::STATUS_APPROVED
+            ? __('Purchase request approved.')
+            : __('Approval step recorded. Waiting for the next approver.')]);
+
+        return back();
     }
 
-    public function reject(Request $request, PurchaseRequest $purchaseRequest, AuditLogger $audit): RedirectResponse
+    public function reject(Request $request, PurchaseRequest $purchaseRequest, ApprovalService $approvals): RedirectResponse
     {
         Gate::authorize('reject', $purchaseRequest);
 
-        return $this->transition($request, $audit, $purchaseRequest, PurchaseRequest::STATUS_REJECTED, 'rejected', __('Purchase request rejected.'));
+        $approvals->reject($purchaseRequest, $request);
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Purchase request rejected.')]);
+
+        return back();
     }
 
     public function cancel(Request $request, PurchaseRequest $purchaseRequest, AuditLogger $audit): RedirectResponse
@@ -215,12 +229,18 @@ class PurchaseRequestController extends Controller
      */
     private function attributes(array $validated): array
     {
+        $isInternal = $validated['request_type'] === PurchaseRequest::TYPE_INTERNAL;
+
         return [
             'company_id' => $validated['company_id'],
             'vendor_id' => $validated['vendor_id'] ?? null,
+            'vendor_name' => empty($validated['vendor_id']) ? ($validated['vendor_name'] ?? null) : null,
+            'request_type' => $validated['request_type'],
             'request_date' => $validated['request_date'],
             'date_required' => $validated['date_required'] ?? null,
-            'client_project' => $validated['client_project'] ?? null,
+            'client_project' => $isInternal ? null : $validated['client_project'],
+            'department' => $isInternal ? $validated['department'] : null,
+            'purpose' => $isInternal ? $validated['purpose'] : null,
             'requested_by_name' => $validated['requested_by_name'] ?? null,
             'checked_by_name' => $validated['checked_by_name'] ?? null,
             'noted_by_name' => $validated['noted_by_name'] ?? null,
@@ -358,6 +378,7 @@ class PurchaseRequestController extends Controller
         return [
             'id' => $purchaseRequest->id,
             'pr_no' => $purchaseRequest->pr_no,
+            'request_type' => $purchaseRequest->request_type,
             'request_date' => $purchaseRequest->request_date->toDateString(),
             'date_required' => $purchaseRequest->date_required?->toDateString(),
             'currency' => $purchaseRequest->currency,
@@ -372,7 +393,24 @@ class PurchaseRequestController extends Controller
                 'id' => $purchaseRequest->vendor->id,
                 'vendor_code' => $purchaseRequest->vendor->vendor_code,
                 'vendor_name' => $purchaseRequest->vendor->vendor_name,
-            ] : null,
+            ] : $this->manualVendorPayload($purchaseRequest),
+        ];
+    }
+
+    /**
+     * A vendor typed by hand (not in the vendor list), shaped like a listed vendor so every page can show it.
+     *
+     * @return array{id: null, vendor_code: null, vendor_name: string, email: null, phone: null, address: null}|null
+     */
+    private function manualVendorPayload(PurchaseRequest $purchaseRequest): ?array
+    {
+        return $purchaseRequest->vendor_name === null ? null : [
+            'id' => null,
+            'vendor_code' => null,
+            'vendor_name' => $purchaseRequest->vendor_name,
+            'email' => null,
+            'phone' => null,
+            'address' => null,
         ];
     }
 
@@ -384,6 +422,8 @@ class PurchaseRequestController extends Controller
         return [
             ...$this->summaryPayload($purchaseRequest),
             'client_project' => $purchaseRequest->client_project,
+            'department' => $purchaseRequest->department,
+            'purpose' => $purchaseRequest->purpose,
             'requested_by_name' => $purchaseRequest->requested_by_name,
             'checked_by_name' => $purchaseRequest->checked_by_name,
             'noted_by_name' => $purchaseRequest->noted_by_name,
@@ -406,7 +446,7 @@ class PurchaseRequestController extends Controller
                 'email' => $purchaseRequest->vendor->email,
                 'phone' => $purchaseRequest->vendor->phone,
                 'address' => $purchaseRequest->vendor->address,
-            ] : null,
+            ] : $this->manualVendorPayload($purchaseRequest),
             'items' => $purchaseRequest->relationLoaded('items')
                 ? $purchaseRequest->items->map(fn (PurchaseRequestItem $item): array => $this->itemPayload($item))->values()
                 : [],
@@ -423,9 +463,13 @@ class PurchaseRequestController extends Controller
             'pr_no' => $purchaseRequest->pr_no,
             'company_id' => $purchaseRequest->company_id,
             'vendor_id' => $purchaseRequest->vendor_id,
+            'vendor_name' => $purchaseRequest->vendor_name,
+            'request_type' => $purchaseRequest->request_type,
             'request_date' => $purchaseRequest->request_date->toDateString(),
             'date_required' => $purchaseRequest->date_required?->toDateString(),
             'client_project' => $purchaseRequest->client_project,
+            'department' => $purchaseRequest->department,
+            'purpose' => $purchaseRequest->purpose,
             'requested_by_name' => $purchaseRequest->requested_by_name,
             'checked_by_name' => $purchaseRequest->checked_by_name,
             'noted_by_name' => $purchaseRequest->noted_by_name,
@@ -486,6 +530,6 @@ class PurchaseRequestController extends Controller
      */
     private function auditedAttributes(): array
     {
-        return ['pr_no', 'company_id', 'vendor_id', 'request_date', 'date_required', 'currency', 'status', 'subtotal', 'tax_amount', 'total_amount'];
+        return ['pr_no', 'company_id', 'vendor_id', 'vendor_name', 'request_type', 'department', 'request_date', 'date_required', 'currency', 'status', 'subtotal', 'tax_amount', 'total_amount'];
     }
 }

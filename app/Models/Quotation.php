@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Models\Concerns\HasApprovals;
 use Database\Factories\QuotationFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -50,6 +51,8 @@ class Quotation extends Model
     public const STATUS_DECLINED = 'declined';
 
     public const STATUS_CANCELLED = 'cancelled';
+
+    use HasApprovals;
 
     /** @use HasFactory<QuotationFactory> */
     use HasFactory;

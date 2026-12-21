@@ -3,11 +3,14 @@ import { Head, Link, router } from '@inertiajs/vue3';
 import { Printer } from '@lucide/vue';
 import QuotationController from '@/actions/App/Http/Controllers/QuotationController';
 import ActivityHistoryPanel from '@/components/app/ActivityHistoryPanel.vue';
+import ApprovalTimeline from '@/components/app/ApprovalTimeline.vue';
+import type { ApprovalStep } from '@/components/app/ApprovalTimeline.vue';
 import DocumentsPanel from '@/components/app/DocumentsPanel.vue';
 import PageHeader from '@/components/app/PageHeader.vue';
 import StatusBadge from '@/components/app/StatusBadge.vue';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { askReason } from '@/lib/approvals';
 import { edit, index, print as printRoute } from '@/routes/quotations';
 
 type QuotationItem = {
@@ -75,6 +78,7 @@ type ActivityLog = {
 
 const props = defineProps<{
     quotation: Quotation;
+    approvals: ApprovalStep[];
     activityLogs: ActivityLog[];
     can: {
         edit: boolean;
@@ -129,6 +133,18 @@ const formatMoney = (value: string | number | null | undefined) => {
 
 const runAction = (url: string) => {
     router.patch(url, {}, { preserveScroll: true });
+};
+
+const reject = () => {
+    const remarks = askReason('quotation');
+
+    if (remarks !== null) {
+        router.patch(
+            QuotationController.reject.url(props.quotation.id),
+            { remarks },
+            { preserveScroll: true },
+        );
+    }
 };
 
 const destroyQuotation = () => {
@@ -186,13 +202,7 @@ const formatQuantity = (value: string | number | null | undefined) => {
                 >
                     Approve
                 </Button>
-                <Button
-                    v-if="can.reject"
-                    variant="outline"
-                    @click="
-                        runAction(QuotationController.reject.url(quotation.id))
-                    "
-                >
+                <Button v-if="can.reject" variant="outline" @click="reject">
                     Reject
                 </Button>
                 <Button
@@ -424,6 +434,11 @@ const formatQuantity = (value: string | number | null | undefined) => {
                 </div>
             </CardContent>
         </Card>
+
+        <ApprovalTimeline
+            :approvals="approvals"
+            :document-status="quotation.status"
+        />
 
         <DocumentsPanel
             documentable-type="quotation"

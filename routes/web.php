@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Admin\ApprovalWorkflowController;
 use App\Http\Controllers\Admin\RoleController;
 use App\Http\Controllers\Admin\UserController;
 use App\Http\Controllers\AuditLogController;
@@ -323,13 +324,17 @@ Route::middleware(['auth', 'verified', 'active'])->group(function () {
         ->middleware('can:print,receiving_receipt')
         ->name('receiving-receipts.print');
 
+    Route::patch('receiving-receipts/{receiving_receipt}/cancel', [ReceivingReceiptController::class, 'cancel'])
+        ->middleware('can:cancel,receiving_receipt')
+        ->name('receiving-receipts.cancel');
+
     Route::resource('receiving-receipts', ReceivingReceiptController::class)
+        ->except('destroy')
         ->parameters(['receiving-receipts' => 'receiving_receipt'])
         ->middlewareFor('index', 'can:viewAny,'.ReceivingReceipt::class)
         ->middlewareFor('show', 'can:view,receiving_receipt')
         ->middlewareFor(['create', 'store'], 'can:create,'.ReceivingReceipt::class)
-        ->middlewareFor(['edit', 'update'], 'can:update,receiving_receipt')
-        ->middlewareFor('destroy', 'can:delete,receiving_receipt');
+        ->middlewareFor(['edit', 'update'], 'can:update,receiving_receipt');
 
     Route::prefix('admin')->name('admin.')->group(function () {
         Route::patch('users/{user}/activate', [UserController::class, 'activate'])
@@ -353,6 +358,13 @@ Route::middleware(['auth', 'verified', 'active'])->group(function () {
             ->middlewareFor(['create', 'store'], 'can:roles.create')
             ->middlewareFor(['edit', 'update'], 'can:roles.edit')
             ->middlewareFor('destroy', 'can:roles.delete');
+
+        Route::resource('approval-workflows', ApprovalWorkflowController::class)
+            ->except('show')
+            ->middlewareFor('index', 'can:approval-workflows.view')
+            ->middlewareFor(['create', 'store'], 'can:approval-workflows.create')
+            ->middlewareFor(['edit', 'update'], 'can:approval-workflows.edit')
+            ->middlewareFor('destroy', 'can:approval-workflows.delete');
     });
 });
 

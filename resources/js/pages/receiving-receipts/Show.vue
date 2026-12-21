@@ -5,6 +5,7 @@ import PageHeader from '@/components/app/PageHeader.vue';
 import StatusBadge from '@/components/app/StatusBadge.vue';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { askReason } from '@/lib/approvals';
 import { edit, index, print as printRoute } from '@/routes/receiving-receipts';
 
 type Item = { id: number; quantity: string; description: string };
@@ -28,7 +29,7 @@ type Receipt = {
 
 const props = defineProps<{
     receivingReceipt: Receipt;
-    can: { edit: boolean; delete: boolean; print: boolean };
+    can: { edit: boolean; cancel: boolean; print: boolean };
 }>();
 
 defineOptions({
@@ -40,12 +41,15 @@ defineOptions({
     },
 });
 
-const destroy = () => {
-    if (!confirm('Delete this receiving receipt?')) {
-        return;
-    }
+const cancelReceipt = () => {
+    const remarks = askReason('receiving receipt', 'cancelling');
 
-    router.visit(ReceivingReceiptController.destroy(props.receivingReceipt.id));
+    if (remarks !== null) {
+        router.visit(
+            ReceivingReceiptController.cancel(props.receivingReceipt.id),
+            { data: { remarks }, preserveScroll: true },
+        );
+    }
 };
 </script>
 
@@ -67,8 +71,11 @@ const destroy = () => {
                 <Button v-if="can.edit" variant="outline" as-child>
                     <Link :href="edit(receivingReceipt.id)">Edit</Link>
                 </Button>
-                <Button v-if="can.delete" variant="destructive" @click="destroy"
-                    >Delete</Button
+                <Button
+                    v-if="can.cancel"
+                    variant="destructive"
+                    @click="cancelReceipt"
+                    >Cancel receipt</Button
                 >
             </template>
         </PageHeader>

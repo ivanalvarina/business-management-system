@@ -1,8 +1,9 @@
 <script setup lang="ts">
 import { Link, useForm } from '@inertiajs/vue3';
 import { Plus, Trash2 } from '@lucide/vue';
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 import PurchaseRequestController from '@/actions/App/Http/Controllers/PurchaseRequestController';
+import ItemPicker from '@/components/app/ItemPicker.vue';
 import InputError from '@/components/InputError.vue';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -36,9 +37,13 @@ type Line = {
 type FormData = {
     company_id: number | null;
     vendor_id: number | null;
+    vendor_name: string;
     request_date: string;
     date_required: string;
+    request_type: 'client' | 'internal';
     client_project: string;
+    department: string;
+    purpose: string;
     requested_by_name: string;
     checked_by_name: string;
     noted_by_name: string;
@@ -75,9 +80,13 @@ const form = useForm<FormData>({
     company_id:
         props.purchaseRequest?.company_id ?? props.companies[0]?.id ?? null,
     vendor_id: props.purchaseRequest?.vendor_id ?? null,
+    vendor_name: props.purchaseRequest?.vendor_name ?? '',
     request_date: props.purchaseRequest?.request_date ?? today,
     date_required: props.purchaseRequest?.date_required ?? '',
+    request_type: props.purchaseRequest?.request_type ?? 'client',
     client_project: props.purchaseRequest?.client_project ?? '',
+    department: props.purchaseRequest?.department ?? '',
+    purpose: props.purchaseRequest?.purpose ?? '',
     requested_by_name: props.purchaseRequest?.requested_by_name ?? '',
     checked_by_name: props.purchaseRequest?.checked_by_name ?? '',
     noted_by_name: props.purchaseRequest?.noted_by_name ?? '',
@@ -141,6 +150,13 @@ const applyProduct = (line: Line) => {
     line.unit = product.unit;
     line.unit_price = product.default_price;
 };
+const isManualVendor = ref(Boolean(props.purchaseRequest?.vendor_name));
+const toggleManualVendor = () => {
+    isManualVendor.value = !isManualVendor.value;
+    form.vendor_id = null;
+    form.vendor_name = '';
+};
+
 const onCompanyChange = () => {
     if (
         form.vendor_id !== null &&
@@ -173,7 +189,7 @@ const submit = () => {
                 <CardTitle>Details</CardTitle>
             </CardHeader>
             <CardContent>
-                <div class="grid gap-4 md:grid-cols-3">
+                <div class="grid items-start gap-4 md:grid-cols-3">
                     <!-- Row 1 -->
                     <div class="grid gap-2">
                         <Label for="company_id">Company</Label>
@@ -196,7 +212,14 @@ const submit = () => {
                     </div>
                     <div class="grid gap-2">
                         <Label for="vendor_id">Vendor</Label>
+                        <Input
+                            v-if="isManualVendor"
+                            id="vendor_name"
+                            v-model="form.vendor_name"
+                            placeholder="Type the store or supplier name"
+                        />
                         <select
+                            v-else
                             id="vendor_id"
                             v-model="form.vendor_id"
                             class="h-9 rounded-md border border-input bg-background px-3 text-sm"
@@ -210,9 +233,43 @@ const submit = () => {
                                 {{ vendor.vendor_name }}
                             </option>
                         </select>
-                        <InputError :message="form.errors.vendor_id" />
+                        <button
+                            type="button"
+                            class="w-fit text-xs text-muted-foreground underline-offset-2 hover:underline"
+                            @click="toggleManualVendor"
+                        >
+                            {{
+                                isManualVendor
+                                    ? 'Choose from the vendor list'
+                                    : 'Not in the list? Type the vendor'
+                            }}
+                        </button>
+                        <InputError
+                            :message="
+                                form.errors.vendor_id ?? form.errors.vendor_name
+                            "
+                        />
                     </div>
                     <div class="grid gap-2">
+                        <Label for="request_type">Request type</Label>
+                        <select
+                            id="request_type"
+                            v-model="form.request_type"
+                            class="h-9 rounded-md border border-input bg-background px-3 text-sm"
+                        >
+                            <option value="client">Client / project</option>
+                            <option value="internal">
+                                Internal (company use)
+                            </option>
+                        </select>
+                        <InputError :message="form.errors.request_type" />
+                    </div>
+
+                    <!-- Row 1b: depends on request type -->
+                    <div
+                        v-if="form.request_type === 'client'"
+                        class="grid gap-2 md:col-span-3"
+                    >
                         <Label for="client_project">Client / project</Label>
                         <Input
                             id="client_project"
@@ -220,6 +277,26 @@ const submit = () => {
                         />
                         <InputError :message="form.errors.client_project" />
                     </div>
+                    <template v-else>
+                        <div class="grid gap-2">
+                            <Label for="department">Department</Label>
+                            <Input
+                                id="department"
+                                v-model="form.department"
+                                placeholder="e.g. IT, Admin, Operations"
+                            />
+                            <InputError :message="form.errors.department" />
+                        </div>
+                        <div class="grid gap-2 md:col-span-2">
+                            <Label for="purpose">Purpose</Label>
+                            <Input
+                                id="purpose"
+                                v-model="form.purpose"
+                                placeholder="e.g. Laptop for new hire"
+                            />
+                            <InputError :message="form.errors.purpose" />
+                        </div>
+                    </template>
 
                     <!-- Row 2 -->
                     <div class="grid gap-2">
@@ -318,23 +395,12 @@ const submit = () => {
                                 class="align-top"
                             >
                                 <td class="w-52 px-3 py-3">
-                                    <select
+                                    <ItemPicker
                                         v-model="line.product_service_id"
-                                        class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+                                        v-model:description="line.description"
+                                        :products="products"
                                         @change="applyProduct(line)"
-                                    >
-                                        <option :value="null">
-                                            Manual line
-                                        </option>
-                                        <option
-                                            v-for="product in products"
-                                            :key="product.id"
-                                            :value="product.id"
-                                        >
-                                            {{ product.code }} -
-                                            {{ product.name }}
-                                        </option>
-                                    </select>
+                                    />
                                     <InputError
                                         :message="
                                             error(
@@ -346,7 +412,7 @@ const submit = () => {
                                 <td class="min-w-64 px-3 py-3">
                                     <Input
                                         v-model="line.description"
-                                        placeholder="Description"
+                                        placeholder="Item description, e.g. Dell Latitude 5450 laptop"
                                     />
                                     <InputError
                                         :message="
@@ -436,7 +502,9 @@ const submit = () => {
                         class="flex justify-between border-t pt-3 text-base font-semibold"
                     >
                         <span>Total</span>
-                        <span>{{ form.currency }} {{ money(totalAmount) }}</span>
+                        <span
+                            >{{ form.currency }} {{ money(totalAmount) }}</span
+                        >
                     </div>
                 </div>
             </CardContent>

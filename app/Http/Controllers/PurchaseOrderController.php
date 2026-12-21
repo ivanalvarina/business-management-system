@@ -13,6 +13,7 @@ use App\Models\PurchaseOrderItem;
 use App\Models\PurchaseRequest;
 use App\Models\User;
 use App\Models\Vendor;
+use App\Support\ApprovalService;
 use App\Support\AuditLogger;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -20,6 +21,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -87,6 +89,7 @@ class PurchaseOrderController extends Controller
         $validated = $request->validated();
 
         $purchaseOrder = DB::transaction(function () use ($request, $validated): PurchaseOrder {
+            $this->ensurePurchaseRequestsAreFree($validated['purchase_request_ids'] ?? []);
             $totals = $this->calculateTotals($validated['items']);
 
             $purchaseOrder = PurchaseOrder::create([
@@ -124,6 +127,7 @@ class PurchaseOrderController extends Controller
 
         return Inertia::render('purchase-orders/Show', [
             'purchaseOrder' => $this->purchaseOrderPayload($purchaseOrder),
+            'approvals' => $purchaseOrder->currentApprovals()->map->toPayload()->values(),
             'activityLogs' => AuditLog::recentFor($purchaseOrder),
             'can' => $this->purchaseOrderPermissions($request->user(), $purchaseOrder),
         ]);
@@ -138,7 +142,7 @@ class PurchaseOrderController extends Controller
 
         return Inertia::render('purchase-orders/Edit', [
             'purchaseOrder' => $this->purchaseOrderFormPayload($purchaseOrder),
-            ...$this->formOptions($request->user()),
+            ...$this->formOptions($request->user(), $purchaseOrder),
         ]);
     }
 
@@ -150,6 +154,7 @@ class PurchaseOrderController extends Controller
         $oldValues = $purchaseOrder->only($this->auditedAttributes());
 
         DB::transaction(function () use ($purchaseOrder, $validated): void {
+            $this->ensurePurchaseRequestsAreFree($validated['purchase_request_ids'] ?? [], $purchaseOrder->id);
             $purchaseOrder->update([
                 ...$this->purchaseOrderAttributes($validated),
                 ...$this->calculateTotals($validated['items']),
@@ -182,25 +187,36 @@ class PurchaseOrderController extends Controller
         return to_route('purchase-orders.index');
     }
 
-    public function submit(Request $request, PurchaseOrder $purchaseOrder, AuditLogger $audit): RedirectResponse
+    public function submit(Request $request, PurchaseOrder $purchaseOrder, ApprovalService $approvals): RedirectResponse
     {
         Gate::authorize('submit', $purchaseOrder);
 
-        return $this->transition($request, $audit, $purchaseOrder, PurchaseOrder::STATUS_FOR_APPROVAL, 'submitted_for_approval', __('Purchase order submitted for approval.'));
+        $approvals->submit($purchaseOrder, $request);
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Purchase order submitted for approval.')]);
+
+        return back();
     }
 
-    public function approve(Request $request, PurchaseOrder $purchaseOrder, AuditLogger $audit): RedirectResponse
+    public function approve(Request $request, PurchaseOrder $purchaseOrder, ApprovalService $approvals): RedirectResponse
     {
         Gate::authorize('approve', $purchaseOrder);
 
-        return $this->transition($request, $audit, $purchaseOrder, PurchaseOrder::STATUS_APPROVED, 'approved', __('Purchase order approved.'));
+        $approvals->approve($purchaseOrder, $request);
+        Inertia::flash('toast', ['type' => 'success', 'message' => $purchaseOrder->status === PurchaseOrder::STATUS_APPROVED
+            ? __('Purchase order approved.')
+            : __('Approval step recorded. Waiting for the next approver.')]);
+
+        return back();
     }
 
-    public function reject(Request $request, PurchaseOrder $purchaseOrder, AuditLogger $audit): RedirectResponse
+    public function reject(Request $request, PurchaseOrder $purchaseOrder, ApprovalService $approvals): RedirectResponse
     {
         Gate::authorize('reject', $purchaseOrder);
 
-        return $this->transition($request, $audit, $purchaseOrder, PurchaseOrder::STATUS_REJECTED, 'rejected', __('Purchase order rejected.'));
+        $approvals->reject($purchaseOrder, $request);
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Purchase order rejected.')]);
+
+        return back();
     }
 
     public function send(Request $request, PurchaseOrder $purchaseOrder, AuditLogger $audit): RedirectResponse
@@ -220,6 +236,7 @@ class PurchaseOrderController extends Controller
     public function cancel(Request $request, PurchaseOrder $purchaseOrder, AuditLogger $audit): RedirectResponse
     {
         Gate::authorize('update', $purchaseOrder);
+        abort_if($purchaseOrder->hasReceipts(), 422, __('This purchase order already has receiving receipts and cannot be cancelled.'));
 
         return $this->transition($request, $audit, $purchaseOrder, PurchaseOrder::STATUS_CANCELLED, 'cancelled', __('Purchase order cancelled.'));
     }
@@ -327,14 +344,37 @@ class PurchaseOrderController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function formOptions(User $user): array
+    private function formOptions(User $user, ?PurchaseOrder $purchaseOrder = null): array
     {
         return [
             'companies' => $this->companyOptions($user),
             'vendors' => $this->vendorOptions($user),
             'products' => $this->productOptions(),
-            'purchaseRequests' => $this->approvedPurchaseRequestOptions($user),
+            'purchaseRequests' => $this->approvedPurchaseRequestOptions($user, $purchaseOrder),
         ];
+    }
+
+    /**
+     * Locks the selected purchase requests and stops when one is already on another open purchase order.
+     * Runs inside the save transaction, so two people saving at once cannot both use the same request.
+     *
+     * @param  array<int, int>  $purchaseRequestIds
+     */
+    private function ensurePurchaseRequestsAreFree(array $purchaseRequestIds, ?int $exceptPurchaseOrderId = null): void
+    {
+        $taken = PurchaseRequest::query()
+            ->whereIn('id', $purchaseRequestIds)
+            ->lockForUpdate()
+            ->get()
+            ->filter(fn (PurchaseRequest $purchaseRequest): bool => $purchaseRequest->hasOpenPurchaseOrder($exceptPurchaseOrderId));
+
+        if ($taken->isNotEmpty()) {
+            throw ValidationException::withMessages([
+                'purchase_request_ids' => __('Already used on another purchase order: :numbers. Cancel that purchase order first.', [
+                    'numbers' => $taken->pluck('pr_no')->join(', '),
+                ]),
+            ]);
+        }
     }
 
     /**
@@ -414,10 +454,13 @@ class PurchaseOrderController extends Controller
     /**
      * @return array<int, array<string, mixed>>
      */
-    private function approvedPurchaseRequestOptions(User $user): array
+    private function approvedPurchaseRequestOptions(User $user, ?PurchaseOrder $purchaseOrder = null): array
     {
         return PurchaseRequest::query()
-            ->select(['id', 'pr_no', 'company_id', 'vendor_id', 'currency', 'request_date', 'status'])
+            ->whereDoesntHave('purchaseOrders', fn (Builder $query) => $query
+                ->where('purchase_orders.status', '!=', PurchaseOrder::STATUS_CANCELLED)
+                ->when($purchaseOrder !== null, fn (Builder $query) => $query->whereKeyNot($purchaseOrder->id)))
+            ->select(['id', 'pr_no', 'company_id', 'vendor_id', 'vendor_name', 'currency', 'request_date', 'status'])
             ->with([
                 'company:id,company_code,company_name',
                 'vendor:id,vendor_code,vendor_name',
@@ -445,7 +488,10 @@ class PurchaseOrderController extends Controller
                 'vendor' => $purchaseRequest->vendor ? [
                     'vendor_code' => $purchaseRequest->vendor->vendor_code,
                     'vendor_name' => $purchaseRequest->vendor->vendor_name,
-                ] : null,
+                ] : ($purchaseRequest->vendor_name === null ? null : [
+                    'vendor_code' => null,
+                    'vendor_name' => $purchaseRequest->vendor_name.' (not in vendor list)',
+                ]),
                 'items' => $purchaseRequest->items->map(fn ($item): array => [
                     'id' => (int) $item->id,
                     'product_service_id' => $item->product_service_id === null ? null : (int) $item->product_service_id,
@@ -637,7 +683,7 @@ class PurchaseOrderController extends Controller
             'reject' => $user->can('reject', $purchaseOrder) && $purchaseOrder->canTransitionTo(PurchaseOrder::STATUS_REJECTED),
             'send' => $user->can('update', $purchaseOrder) && $purchaseOrder->canTransitionTo(PurchaseOrder::STATUS_SENT),
             'complete' => $user->can('update', $purchaseOrder) && $purchaseOrder->canTransitionTo(PurchaseOrder::STATUS_COMPLETED),
-            'cancel' => $user->can('update', $purchaseOrder) && $purchaseOrder->canTransitionTo(PurchaseOrder::STATUS_CANCELLED),
+            'cancel' => $user->can('update', $purchaseOrder) && $purchaseOrder->canTransitionTo(PurchaseOrder::STATUS_CANCELLED) && ! $purchaseOrder->hasReceipts(),
             'print' => $user->can('print', $purchaseOrder),
             'uploadDocuments' => $user->can('documents.upload'),
             'downloadDocuments' => $user->can('documents.download'),

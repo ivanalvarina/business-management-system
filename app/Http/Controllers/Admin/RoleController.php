@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Admin\StoreRoleRequest;
 use App\Http\Requests\Admin\UpdateRoleRequest;
+use App\Models\ApprovalWorkflowStep;
 use App\Models\AuditLog;
 use App\Support\AuditLogger;
 use Illuminate\Http\RedirectResponse;
@@ -165,6 +166,12 @@ class RoleController extends Controller
     public function destroy(Request $request, Role $role, AuditLogger $audit): RedirectResponse
     {
         $request->user()->can('roles.delete') || abort(403);
+
+        if (ApprovalWorkflowStep::query()->where('role_id', $role->id)->exists()) {
+            Inertia::flash('toast', ['type' => 'error', 'message' => __('Roles used in approval workflows cannot be deleted.')]);
+
+            return back();
+        }
 
         $role->loadCount('users');
 

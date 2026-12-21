@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { Head, Link, router } from '@inertiajs/vue3';
 import PurchaseRequestController from '@/actions/App/Http/Controllers/PurchaseRequestController';
+import ApprovalTimeline from '@/components/app/ApprovalTimeline.vue';
+import type { ApprovalStep } from '@/components/app/ApprovalTimeline.vue';
+import { askReason } from '@/lib/approvals';
 import PageHeader from '@/components/app/PageHeader.vue';
 import StatusBadge from '@/components/app/StatusBadge.vue';
 import { Button } from '@/components/ui/button';
@@ -23,7 +26,10 @@ type PurchaseRequest = {
     pr_no: string;
     request_date: string;
     date_required: string | null;
+    request_type: 'client' | 'internal';
     client_project: string | null;
+    department: string | null;
+    purpose: string | null;
     requested_by_name: string | null;
     checked_by_name: string | null;
     noted_by_name: string | null;
@@ -44,6 +50,7 @@ type PurchaseRequest = {
 
 const props = defineProps<{
     purchaseRequest: PurchaseRequest;
+    approvals: ApprovalStep[];
     can: {
         edit: boolean;
         delete: boolean;
@@ -77,6 +84,19 @@ const visitAction = (
     action: ReturnType<typeof PurchaseRequestController.submit>,
 ) => {
     router.visit(action, { preserveScroll: true });
+};
+
+const reject = () => {
+    const remarks = askReason('purchase request');
+
+    if (remarks === null) {
+        return;
+    }
+
+    router.visit(PurchaseRequestController.reject(props.purchaseRequest.id), {
+        data: { remarks },
+        preserveScroll: true,
+    });
 };
 
 const destroy = () => {
@@ -128,16 +148,7 @@ const destroy = () => {
                     "
                     >Approve</Button
                 >
-                <Button
-                    v-if="can.reject"
-                    variant="outline"
-                    @click="
-                        visitAction(
-                            PurchaseRequestController.reject(
-                                purchaseRequest.id,
-                            ),
-                        )
-                    "
+                <Button v-if="can.reject" variant="outline" @click="reject"
                     >Reject</Button
                 >
                 <Button
@@ -181,7 +192,7 @@ const destroy = () => {
                         {{ purchaseRequest.vendor?.vendor_code }}
                     </p>
                 </div>
-                <div>
+                <div v-if="purchaseRequest.request_type === 'client'">
                     <p class="text-sm text-muted-foreground">
                         Client / project
                     </p>
@@ -189,11 +200,26 @@ const destroy = () => {
                         {{ purchaseRequest.client_project ?? '-' }}
                     </p>
                 </div>
+                <div v-else>
+                    <p class="text-sm text-muted-foreground">
+                        Internal request
+                    </p>
+                    <p class="font-medium">
+                        {{ purchaseRequest.department ?? '-' }}
+                    </p>
+                    <p
+                        class="text-sm whitespace-pre-line text-muted-foreground"
+                    >
+                        {{ purchaseRequest.purpose }}
+                    </p>
+                </div>
 
                 <!-- Row 2 -->
                 <div>
                     <p class="text-sm text-muted-foreground">Request date</p>
-                    <p class="font-medium">{{ purchaseRequest.request_date }}</p>
+                    <p class="font-medium">
+                        {{ purchaseRequest.request_date }}
+                    </p>
                 </div>
                 <div>
                     <p class="text-sm text-muted-foreground">Date required</p>
@@ -230,6 +256,11 @@ const destroy = () => {
             </CardContent>
         </Card>
 
+        <ApprovalTimeline
+            :approvals="approvals"
+            :document-status="purchaseRequest.status"
+        />
+
         <!-- Items + totals -->
         <Card>
             <CardHeader><CardTitle>Items</CardTitle></CardHeader>
@@ -265,7 +296,14 @@ const destroy = () => {
                                 :key="item.id"
                             >
                                 <td class="px-3 py-3">
-                                    {{ item.product_service?.code ?? '-' }}
+                                    <span v-if="item.product_service">{{
+                                        item.product_service.code
+                                    }}</span>
+                                    <span
+                                        v-else
+                                        class="text-muted-foreground italic"
+                                        >Manual</span
+                                    >
                                 </td>
                                 <td class="px-3 py-3 whitespace-pre-line">
                                     {{ item.description }}

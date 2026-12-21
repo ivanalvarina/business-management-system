@@ -51,12 +51,9 @@ const props = defineProps<{
     charts?: Charts;
 }>();
 
-usePoll(
-    30000,
-    {
-        only: ['metrics', 'charts', 'recentActivity'],
-    },
-);
+usePoll(30000, {
+    only: ['metrics', 'charts', 'recentActivity'],
+});
 
 const chartData = computed<Charts>(() => props.charts ?? {});
 
@@ -285,7 +282,8 @@ const dot = (action: string) => {
                 >
                     <span
                         :class="{
-                            'font-medium text-green-600': metric.delta?.startsWith('+'),
+                            'font-medium text-green-600':
+                                metric.delta?.startsWith('+'),
                         }"
                     >
                         {{ metric.delta ?? metric.description }}
@@ -326,7 +324,9 @@ const dot = (action: string) => {
                     <span class="text-sm text-muted-foreground">{{
                         metric.label
                     }}</span>
-                    <span class="flex items-center gap-2 text-2xl font-semibold">
+                    <span
+                        class="flex items-center gap-2 text-2xl font-semibold"
+                    >
                         {{ metric.value }}
                         <span
                             v-if="needsAction(metric)"
@@ -340,18 +340,24 @@ const dot = (action: string) => {
 
         <!-- Quotation value + status donut -->
         <div
-            v-if="chartData.quotationValueByMonth?.length || donut.segments.length"
+            v-if="
+                chartData.quotationValueByMonth?.length || donut.segments.length
+            "
             class="grid gap-4 xl:grid-cols-[2fr_1fr]"
         >
             <Card v-if="chartData.quotationValueByMonth?.length">
-                <CardHeader class="flex flex-row items-start justify-between gap-3">
+                <CardHeader
+                    class="flex flex-row items-start justify-between gap-3"
+                >
                     <div>
                         <CardTitle>Quotation value</CardTitle>
                         <CardDescription>
                             Total value of quotations created per month
                         </CardDescription>
                     </div>
-                    <div class="inline-flex overflow-hidden rounded-md border text-xs">
+                    <div
+                        class="inline-flex overflow-hidden rounded-md border text-xs"
+                    >
                         <button
                             v-for="n in [3, 6] as const"
                             :key="n"
@@ -371,8 +377,21 @@ const dot = (action: string) => {
                 <CardContent>
                     <svg :viewBox="`0 0 ${W} ${H}`" class="h-auto w-full">
                         <g v-for="t in bar.ticks" :key="t.y">
-                            <line :x1="L" :x2="W" :y1="t.y" :y2="t.y" class="stroke-border" />
-                            <text :x="L - 8" :y="t.y + 4" text-anchor="end" class="fill-muted-foreground text-[11px]">{{ t.label }}</text>
+                            <line
+                                :x1="L"
+                                :x2="W"
+                                :y1="t.y"
+                                :y2="t.y"
+                                class="stroke-border"
+                            />
+                            <text
+                                :x="L - 8"
+                                :y="t.y + 4"
+                                text-anchor="end"
+                                class="fill-muted-foreground text-[11px]"
+                            >
+                                {{ t.label }}
+                            </text>
                         </g>
                         <g v-for="(b, i) in bar.items" :key="b.label">
                             <rect
@@ -381,11 +400,24 @@ const dot = (action: string) => {
                                 :width="b.w"
                                 :height="b.h"
                                 rx="6"
-                                :class="i === bar.items.length - 1 ? 'fill-foreground' : 'fill-muted-foreground/30'"
+                                :class="
+                                    i === bar.items.length - 1
+                                        ? 'fill-foreground'
+                                        : 'fill-muted-foreground/30'
+                                "
                             >
-                                <title>{{ b.label }}: {{ money(b.value) }}</title>
+                                <title>
+                                    {{ b.label }}: {{ money(b.value) }}
+                                </title>
                             </rect>
-                            <text :x="b.cx" :y="H - 8" text-anchor="middle" class="fill-muted-foreground text-[11px]">{{ b.label }}</text>
+                            <text
+                                :x="b.cx"
+                                :y="H - 8"
+                                text-anchor="middle"
+                                class="fill-muted-foreground text-[11px]"
+                            >
+                                {{ b.label }}
+                            </text>
                         </g>
                     </svg>
                 </CardContent>
@@ -413,8 +445,22 @@ const dot = (action: string) => {
                         >
                             <title>{{ s.label }}: {{ s.value }}</title>
                         </circle>
-                        <text x="70" y="72" text-anchor="middle" class="fill-foreground text-2xl font-semibold">{{ donut.total }}</text>
-                        <text x="70" y="90" text-anchor="middle" class="fill-muted-foreground text-[11px]">total</text>
+                        <text
+                            x="70"
+                            y="72"
+                            text-anchor="middle"
+                            class="fill-foreground text-2xl font-semibold"
+                        >
+                            {{ donut.total }}
+                        </text>
+                        <text
+                            x="70"
+                            y="90"
+                            text-anchor="middle"
+                            class="fill-muted-foreground text-[11px]"
+                        >
+                            total
+                        </text>
                     </svg>
                     <ul class="min-w-32 flex-1 space-y-1 text-sm">
                         <li
@@ -423,7 +469,10 @@ const dot = (action: string) => {
                             class="flex items-center justify-between"
                         >
                             <span class="flex items-center gap-2">
-                                <span class="size-2.5 rounded-sm" :class="s.dot" />
+                                <span
+                                    class="size-2.5 rounded-sm"
+                                    :class="s.dot"
+                                />
                                 {{ s.label }}
                             </span>
                             <span class="font-medium">{{ s.value }}</span>
@@ -443,18 +492,80 @@ const dot = (action: string) => {
                 <CardContent>
                     <svg :viewBox="`0 0 ${LW} ${LH}`" class="h-auto w-full">
                         <g v-for="t in line.ticks" :key="t.y">
-                            <line :x1="L - 18" :x2="LW" :y1="t.y" :y2="t.y" class="stroke-border" />
-                            <text :x="L - 26" :y="t.y + 4" text-anchor="end" class="fill-muted-foreground text-[11px]">{{ t.label }}</text>
+                            <line
+                                :x1="L - 18"
+                                :x2="LW"
+                                :y1="t.y"
+                                :y2="t.y"
+                                class="stroke-border"
+                            />
+                            <text
+                                :x="L - 26"
+                                :y="t.y + 4"
+                                text-anchor="end"
+                                class="fill-muted-foreground text-[11px]"
+                            >
+                                {{ t.label }}
+                            </text>
                         </g>
-                        <polyline :points="asLine(line.vendor)" fill="none" stroke-width="2.5" stroke-linejoin="round" class="stroke-muted-foreground" />
-                        <polyline :points="asLine(line.client)" fill="none" stroke-width="2.5" stroke-linejoin="round" class="stroke-foreground" />
-                        <circle v-for="p in line.vendor" :key="`v${p.l}`" :cx="p.x" :cy="p.y" r="4" stroke-width="2" class="fill-card stroke-muted-foreground"><title>{{ p.l }} vendor POs: {{ p.v }}</title></circle>
-                        <circle v-for="p in line.client" :key="`c${p.l}`" :cx="p.x" :cy="p.y" r="4" stroke-width="2" class="fill-card stroke-foreground"><title>{{ p.l }} client POs: {{ p.v }}</title></circle>
-                        <text v-for="x in line.labels" :key="x.l" :x="x.x" :y="LH - 6" text-anchor="middle" class="fill-muted-foreground text-[11px]">{{ x.l }}</text>
+                        <polyline
+                            :points="asLine(line.vendor)"
+                            fill="none"
+                            stroke-width="2.5"
+                            stroke-linejoin="round"
+                            class="stroke-muted-foreground"
+                        />
+                        <polyline
+                            :points="asLine(line.client)"
+                            fill="none"
+                            stroke-width="2.5"
+                            stroke-linejoin="round"
+                            class="stroke-foreground"
+                        />
+                        <circle
+                            v-for="p in line.vendor"
+                            :key="`v${p.l}`"
+                            :cx="p.x"
+                            :cy="p.y"
+                            r="4"
+                            stroke-width="2"
+                            class="fill-card stroke-muted-foreground"
+                        >
+                            <title>{{ p.l }} vendor POs: {{ p.v }}</title>
+                        </circle>
+                        <circle
+                            v-for="p in line.client"
+                            :key="`c${p.l}`"
+                            :cx="p.x"
+                            :cy="p.y"
+                            r="4"
+                            stroke-width="2"
+                            class="fill-card stroke-foreground"
+                        >
+                            <title>{{ p.l }} client POs: {{ p.v }}</title>
+                        </circle>
+                        <text
+                            v-for="x in line.labels"
+                            :key="x.l"
+                            :x="x.x"
+                            :y="LH - 6"
+                            text-anchor="middle"
+                            class="fill-muted-foreground text-[11px]"
+                        >
+                            {{ x.l }}
+                        </text>
                     </svg>
                     <div class="mt-2 flex gap-4 text-sm text-muted-foreground">
-                        <span class="flex items-center gap-2"><span class="size-2.5 rounded-sm bg-foreground" />Client POs received</span>
-                        <span class="flex items-center gap-2"><span class="size-2.5 rounded-sm bg-muted-foreground" />Vendor POs issued</span>
+                        <span class="flex items-center gap-2"
+                            ><span
+                                class="size-2.5 rounded-sm bg-foreground"
+                            />Client POs received</span
+                        >
+                        <span class="flex items-center gap-2"
+                            ><span
+                                class="size-2.5 rounded-sm bg-muted-foreground"
+                            />Vendor POs issued</span
+                        >
                     </div>
                 </CardContent>
             </Card>
@@ -462,7 +573,9 @@ const dot = (action: string) => {
             <Card v-if="docs.length">
                 <CardHeader>
                     <CardTitle>Documents this month</CardTitle>
-                    <CardDescription>Created within current month</CardDescription>
+                    <CardDescription
+                        >Created within current month</CardDescription
+                    >
                 </CardHeader>
                 <CardContent class="space-y-4">
                     <div v-for="(d, i) in docs" :key="d.label">
@@ -473,7 +586,11 @@ const dot = (action: string) => {
                         <div class="h-2 rounded-full bg-muted">
                             <div
                                 class="h-2 rounded-full"
-                                :class="i === 0 ? 'bg-foreground' : 'bg-muted-foreground/40'"
+                                :class="
+                                    i === 0
+                                        ? 'bg-foreground'
+                                        : 'bg-muted-foreground/40'
+                                "
                                 :style="{ width: d.pct }"
                             />
                         </div>
@@ -517,7 +634,9 @@ const dot = (action: string) => {
                                     </span>
                                 </p>
                             </div>
-                            <time class="ml-auto shrink-0 text-xs text-muted-foreground">
+                            <time
+                                class="ml-auto shrink-0 text-xs text-muted-foreground"
+                            >
                                 {{ activity.created_at ?? 'Unknown time' }}
                             </time>
                         </li>

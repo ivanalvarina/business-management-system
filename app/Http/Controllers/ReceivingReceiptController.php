@@ -16,6 +16,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -73,7 +74,9 @@ class ReceivingReceiptController extends Controller
         $validated = $request->validated();
         $purchaseOrder = PurchaseOrder::findOrFail($validated['purchase_order_id']);
 
-        $receivingReceipt = DB::transaction(function () use ($request, $validated, $purchaseOrder): ReceivingReceipt {
+        $receivingReceipt = DB::transaction(function () use ($request, $validated, $purchaseOrder, $audit): ReceivingReceipt {
+            $this->ensureNotOverReceived($purchaseOrder, $validated['items']);
+
             $receivingReceipt = ReceivingReceipt::create([
                 'rr_no' => DocumentSequence::nextReceivingReceiptNumber($validated['received_date']),
                 'company_id' => $purchaseOrder->company_id,
@@ -89,6 +92,7 @@ class ReceivingReceiptController extends Controller
             ]);
 
             $this->syncItems($receivingReceipt, $validated['items']);
+            $this->syncPurchaseOrderCompletion($purchaseOrder, $request, $audit);
 
             return $receivingReceipt;
         });
@@ -109,7 +113,7 @@ class ReceivingReceiptController extends Controller
             'receivingReceipt' => $this->payload($receivingReceipt),
             'can' => [
                 'edit' => $request->user()->can('update', $receivingReceipt),
-                'delete' => $request->user()->can('delete', $receivingReceipt),
+                'cancel' => $request->user()->can('cancel', $receivingReceipt),
                 'print' => $request->user()->can('print', $receivingReceipt),
             ],
         ]);
@@ -123,7 +127,7 @@ class ReceivingReceiptController extends Controller
 
         return Inertia::render('receiving-receipts/Edit', [
             'receivingReceipt' => $this->formPayload($receivingReceipt),
-            ...$this->formOptions($request->user()),
+            ...$this->formOptions($request->user(), $receivingReceipt),
         ]);
     }
 
@@ -133,7 +137,11 @@ class ReceivingReceiptController extends Controller
         $purchaseOrder = PurchaseOrder::findOrFail($validated['purchase_order_id']);
         $oldValues = $receivingReceipt->only($this->auditedAttributes());
 
-        DB::transaction(function () use ($receivingReceipt, $validated, $purchaseOrder): void {
+        $previousPurchaseOrder = $receivingReceipt->purchaseOrder;
+
+        DB::transaction(function () use ($receivingReceipt, $validated, $purchaseOrder, $previousPurchaseOrder, $request, $audit): void {
+            $this->ensureNotOverReceived($purchaseOrder, $validated['items'], $receivingReceipt->id);
+
             $receivingReceipt->update([
                 'company_id' => $purchaseOrder->company_id,
                 'purchase_order_id' => $purchaseOrder->id,
@@ -146,6 +154,11 @@ class ReceivingReceiptController extends Controller
             ]);
 
             $this->syncItems($receivingReceipt, $validated['items']);
+            $this->syncPurchaseOrderCompletion($purchaseOrder, $request, $audit);
+
+            if ($previousPurchaseOrder->isNot($purchaseOrder)) {
+                $this->syncPurchaseOrderCompletion($previousPurchaseOrder, $request, $audit);
+            }
         });
 
         $audit->recordChanges('receiving-receipts', 'updated', $receivingReceipt, $oldValues, $receivingReceipt->getChanges(), $request);
@@ -154,17 +167,30 @@ class ReceivingReceiptController extends Controller
         return to_route('receiving-receipts.show', $receivingReceipt);
     }
 
-    public function destroy(Request $request, ReceivingReceipt $receivingReceipt, AuditLogger $audit): RedirectResponse
+    /**
+     * Receipts are cancelled, never deleted, so the receiving history stays complete.
+     */
+    public function cancel(Request $request, ReceivingReceipt $receivingReceipt, AuditLogger $audit): RedirectResponse
     {
-        Gate::authorize('delete', $receivingReceipt);
+        Gate::authorize('cancel', $receivingReceipt);
 
-        $oldValues = $receivingReceipt->only($this->auditedAttributes());
-        $receivingReceipt->delete();
+        $remarks = $request->validate(['remarks' => ['required', 'string', 'max:1000']])['remarks'];
 
-        $audit->record('receiving-receipts', 'deleted', $receivingReceipt, oldValues: $oldValues, request: $request);
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('Receiving receipt deleted.')]);
+        DB::transaction(function () use ($receivingReceipt, $remarks, $request, $audit): void {
+            PurchaseOrder::query()->whereKey($receivingReceipt->purchase_order_id)->lockForUpdate()->first();
 
-        return to_route('receiving-receipts.index');
+            $receivingReceipt->update([
+                'status' => ReceivingReceipt::STATUS_CANCELLED,
+                'notes' => trim(($receivingReceipt->notes ?? '')."\nCancelled: {$remarks}"),
+            ]);
+
+            $this->syncPurchaseOrderCompletion($receivingReceipt->purchaseOrder, $request, $audit);
+        });
+
+        $audit->record('receiving-receipts', 'cancelled', $receivingReceipt, oldValues: ['status' => ReceivingReceipt::STATUS_RECEIVED], newValues: ['status' => ReceivingReceipt::STATUS_CANCELLED, 'remarks' => $remarks], request: $request);
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Receiving receipt cancelled.')]);
+
+        return back();
     }
 
     public function print(ReceivingReceipt $receivingReceipt): Response
@@ -176,6 +202,71 @@ class ReceivingReceiptController extends Controller
         return Inertia::render('receiving-receipts/Print', [
             'receivingReceipt' => $this->payload($receivingReceipt),
         ]);
+    }
+
+    /**
+     * Stops a receipt that would bring any PO line above its ordered quantity.
+     * Locks the purchase order row first, so two receipts saved at once are checked one after the other.
+     *
+     * @param  array<int, array<string, mixed>>  $items
+     */
+    private function ensureNotOverReceived(PurchaseOrder $purchaseOrder, array $items, ?int $exceptReceiptId = null): void
+    {
+        PurchaseOrder::query()->whereKey($purchaseOrder->id)->lockForUpdate()->first();
+
+        $orderedQuantities = $purchaseOrder->items()->pluck('quantity', 'id');
+        $receivedQuantities = $purchaseOrder->receivedQuantities($exceptReceiptId);
+
+        $errors = [];
+        $receivingNow = [];
+
+        foreach (array_values($items) as $index => $item) {
+            $itemId = (int) ($item['purchase_order_item_id'] ?? 0);
+
+            if ($itemId === 0 || ! $orderedQuantities->has($itemId)) {
+                continue;
+            }
+
+            $receivingNow[$itemId] = ($receivingNow[$itemId] ?? 0) + (float) $item['quantity'];
+            $ordered = (float) $orderedQuantities[$itemId];
+            $alreadyReceived = (float) ($receivedQuantities[$itemId] ?? 0);
+
+            if (round($alreadyReceived + $receivingNow[$itemId], 4) > round($ordered, 4)) {
+                $errors["items.{$index}.quantity"] = __('Only :remaining left to receive for this item (ordered :ordered, already received :received).', [
+                    'remaining' => (string) round(max(0, $ordered - $alreadyReceived), 4),
+                    'ordered' => (string) round($ordered, 4),
+                    'received' => (string) round($alreadyReceived, 4),
+                ]);
+            }
+        }
+
+        if ($errors !== []) {
+            throw ValidationException::withMessages($errors);
+        }
+    }
+
+    /**
+     * Keeps the PO status in line with what was received:
+     * fully received -> completed; a completed PO that is short again (receipt cancelled) -> sent.
+     */
+    private function syncPurchaseOrderCompletion(PurchaseOrder $purchaseOrder, Request $request, AuditLogger $audit): void
+    {
+        $purchaseOrder->refresh();
+        $oldStatus = $purchaseOrder->status;
+        $isFullyReceived = $purchaseOrder->isFullyReceived();
+
+        $newStatus = match (true) {
+            $isFullyReceived && in_array($oldStatus, [PurchaseOrder::STATUS_APPROVED, PurchaseOrder::STATUS_SENT], true) => PurchaseOrder::STATUS_COMPLETED,
+            ! $isFullyReceived && $oldStatus === PurchaseOrder::STATUS_COMPLETED => PurchaseOrder::STATUS_SENT,
+            default => null,
+        };
+
+        if ($newStatus === null) {
+            return;
+        }
+
+        $purchaseOrder->update(['status' => $newStatus]);
+        $audit->record('purchase-orders', $newStatus === PurchaseOrder::STATUS_COMPLETED ? 'completed_by_receiving' : 'reopened_by_receiving', $purchaseOrder, oldValues: ['status' => $oldStatus], newValues: ['status' => $newStatus], request: $request);
     }
 
     /**
@@ -198,16 +289,17 @@ class ReceivingReceiptController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function formOptions(User $user): array
+    private function formOptions(User $user, ?ReceivingReceipt $editedReceipt = null): array
     {
         return [
             'purchaseOrders' => PurchaseOrder::query()
                 ->select(['id', 'po_no', 'company_id', 'vendor_id', 'po_date', 'status'])
                 ->with(['company:id,company_code,company_name', 'vendor:id,vendor_code,vendor_name', 'items:id,purchase_order_id,description,quantity,unit,sort_order'])
                 ->when(! $user->hasGlobalCompanyAccess(), fn (Builder $query) => $query->whereHas('company.users', fn (Builder $query) => $query->whereKey($user->id)))
-                ->whereIn('status', [PurchaseOrder::STATUS_APPROVED, PurchaseOrder::STATUS_SENT, PurchaseOrder::STATUS_COMPLETED])
+                ->where(fn (Builder $query) => $query
+                    ->whereIn('status', [PurchaseOrder::STATUS_APPROVED, PurchaseOrder::STATUS_SENT])
+                    ->when($editedReceipt !== null, fn (Builder $query) => $query->orWhereKey($editedReceipt->purchase_order_id)))
                 ->latest('po_date')
-                ->limit(100)
                 ->get()
                 ->map(fn (PurchaseOrder $purchaseOrder): array => [
                     'id' => (int) $purchaseOrder->id,

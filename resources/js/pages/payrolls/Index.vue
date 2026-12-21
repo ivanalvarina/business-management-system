@@ -276,10 +276,7 @@ const deleteHoliday = (holiday: PayrollHoliday) => {
                     </DialogDescription>
                 </DialogHeader>
 
-                <form
-                    class="space-y-2"
-                    @submit.prevent="addHoliday"
-                >
+                <form class="space-y-2" @submit.prevent="addHoliday">
                     <div
                         class="grid items-end gap-4 sm:grid-cols-[1fr_1.5fr_auto]"
                     >
@@ -331,7 +328,9 @@ const deleteHoliday = (holiday: PayrollHoliday) => {
                         class="flex items-center justify-between gap-4 p-3"
                     >
                         <div class="min-w-0">
-                            <p class="truncate font-medium">{{ holiday.name }}</p>
+                            <p class="truncate font-medium">
+                                {{ holiday.name }}
+                            </p>
                             <p class="text-sm text-muted-foreground">
                                 {{ date(holiday.date) }}
                             </p>

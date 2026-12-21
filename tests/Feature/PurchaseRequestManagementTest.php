@@ -21,6 +21,7 @@ function purchaseRequestPayload(Company $company, ?Vendor $vendor = null, ?Produ
     return [
         'company_id' => $company->id,
         'vendor_id' => $vendor?->id,
+        'request_type' => PurchaseRequest::TYPE_CLIENT,
         'request_date' => '2026-09-29',
         'date_required' => '2026-10-05',
         'client_project' => 'Mariam Rose',
@@ -79,6 +80,60 @@ test('purchase request company access and vendor relationship are enforced', fun
     $this->actingAs($user)
         ->post(route('purchase-requests.store'), purchaseRequestPayload($company, $otherVendor))
         ->assertSessionHasErrors('vendor_id');
+});
+
+test('internal purchase requests need a department and purpose instead of a client project', function () {
+    $user = userWithPermissions(['purchase-requests.create', 'purchase-requests.view']);
+    [$company] = purchaseRequestCompanyVendor($user);
+    $payload = [...purchaseRequestPayload($company), 'request_type' => PurchaseRequest::TYPE_INTERNAL];
+
+    $this->actingAs($user)
+        ->post(route('purchase-requests.store'), $payload)
+        ->assertSessionHasErrors(['department', 'purpose']);
+
+    $this->actingAs($user)
+        ->post(route('purchase-requests.store'), [...$payload, 'department' => 'IT', 'purpose' => 'Laptop for new hire'])
+        ->assertRedirect();
+
+    expect(PurchaseRequest::firstOrFail()->only(['request_type', 'client_project', 'department', 'purpose']))->toBe([
+        'request_type' => PurchaseRequest::TYPE_INTERNAL,
+        'client_project' => null,
+        'department' => 'IT',
+        'purpose' => 'Laptop for new hire',
+    ]);
+});
+
+test('a vendor that is not in the vendor list can be typed by hand', function () {
+    $user = userWithPermissions(['purchase-requests.create', 'purchase-requests.view']);
+    [$company, $vendor] = purchaseRequestCompanyVendor($user);
+
+    $this->actingAs($user)
+        ->post(route('purchase-requests.store'), [...purchaseRequestPayload($company), 'vendor_name' => 'Octagon Computer Store'])
+        ->assertRedirect();
+
+    $purchaseRequest = PurchaseRequest::firstOrFail();
+
+    expect($purchaseRequest->vendor_id)->toBeNull()
+        ->and($purchaseRequest->vendor_name)->toBe('Octagon Computer Store');
+
+    $this->actingAs($user)
+        ->get(route('purchase-requests.show', $purchaseRequest))
+        ->assertInertia(fn ($page) => $page->where('purchaseRequest.vendor.vendor_name', 'Octagon Computer Store'));
+
+    $this->actingAs($user)
+        ->post(route('purchase-requests.store'), [...purchaseRequestPayload($company, $vendor), 'vendor_name' => 'Ignored'])
+        ->assertRedirect();
+
+    expect(PurchaseRequest::latest('id')->firstOrFail()->vendor_name)->toBeNull();
+});
+
+test('client purchase requests need a client or project', function () {
+    $user = userWithPermissions('purchase-requests.create');
+    [$company] = purchaseRequestCompanyVendor($user);
+
+    $this->actingAs($user)
+        ->post(route('purchase-requests.store'), [...purchaseRequestPayload($company), 'client_project' => ''])
+        ->assertSessionHasErrors('client_project');
 });
 
 test('purchase request status transitions are controlled', function () {

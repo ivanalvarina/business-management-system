@@ -265,7 +265,6 @@ test('quotation status transitions are controlled', function () {
     $quotation = Quotation::factory()->create([
         'company_id' => $company->id,
         'client_id' => $client->id,
-        'created_by' => $user->id,
         'status' => Quotation::STATUS_DRAFT,
     ]);
 

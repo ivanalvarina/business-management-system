@@ -246,7 +246,11 @@ const showPagination = computed(() => props.items.links.length > 3);
                     </select>
                 </div>
 
-                <div class="flex gap-1" role="group" aria-label="Filter by type">
+                <div
+                    class="flex gap-1"
+                    role="group"
+                    aria-label="Filter by type"
+                >
                     <button
                         v-for="option in typeOptions"
                         :key="option.value"
@@ -294,12 +298,7 @@ const showPagination = computed(() => props.items.links.length > 3);
                         Print selected ({{ selectedPrintableIds.length }})
                     </Link>
                 </Button>
-                <Button
-                    v-if="pageQrQuery"
-                    size="sm"
-                    variant="ghost"
-                    as-child
-                >
+                <Button v-if="pageQrQuery" size="sm" variant="ghost" as-child>
                     <Link
                         :href="bulkQrPrint.url({ query: { ids: pageQrQuery } })"
                         target="_blank"
@@ -346,7 +345,7 @@ const showPagination = computed(() => props.items.links.length > 3);
 
                         <label
                             v-if="isPrintableQrItem(item)"
-                            class="absolute top-2 left-2 z-10 flex size-6 items-center justify-center rounded-md bg-background/90 transition-opacity focus-within:opacity-100 group-hover:opacity-100"
+                            class="absolute top-2 left-2 z-10 flex size-6 items-center justify-center rounded-md bg-background/90 transition-opacity group-hover:opacity-100 focus-within:opacity-100"
                             :class="
                                 selectedQrIds.includes(item.id)
                                     ? 'opacity-100'
@@ -536,7 +535,9 @@ const showPagination = computed(() => props.items.links.length > 3);
             >
                 <ImageIcon class="size-7 text-muted-foreground" />
                 <div>
-                    <p class="text-sm font-medium">No items match your search</p>
+                    <p class="text-sm font-medium">
+                        No items match your search
+                    </p>
                     <p class="text-sm text-muted-foreground">
                         Try changing your filters or add a new item.
                     </p>
