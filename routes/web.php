@@ -28,6 +28,8 @@ use App\Http\Controllers\QuotationController;
 use App\Http\Controllers\ReceivingReceiptController;
 use App\Http\Controllers\ReportController;
 use App\Http\Controllers\TaskLabelController;
+use App\Http\Controllers\ThirteenthMonthReportController;
+use App\Http\Controllers\ThirteenthMonthRunController;
 use App\Http\Controllers\VendorController;
 use App\Http\Controllers\WorkBoardColumnController;
 use App\Http\Controllers\WorkBoardController;
@@ -44,6 +46,7 @@ use App\Models\PurchaseOrder;
 use App\Models\PurchaseRequest;
 use App\Models\Quotation;
 use App\Models\ReceivingReceipt;
+use App\Models\ThirteenthMonthRun;
 use App\Models\Vendor;
 use App\Models\WorkBoard;
 use Illuminate\Support\Facades\Route;
@@ -222,6 +225,26 @@ Route::middleware(['auth', 'verified', 'active'])->group(function () {
         ->middlewareFor(['create', 'store'], 'can:create,'.Payroll::class)
         ->middlewareFor('update', 'can:update,payroll')
         ->middlewareFor('destroy', 'can:delete,payroll');
+
+    Route::patch('thirteenth-months/{thirteenth_month}/finalize', [ThirteenthMonthRunController::class, 'finalize'])
+        ->middleware('can:finalize,thirteenth_month')
+        ->name('thirteenth-months.finalize');
+    Route::patch('thirteenth-months/{thirteenth_month}/reopen', [ThirteenthMonthRunController::class, 'reopen'])
+        ->middleware('can:reopen,thirteenth_month')
+        ->name('thirteenth-months.reopen');
+    Route::get('thirteenth-months/{thirteenth_month}/report/print', [ThirteenthMonthReportController::class, 'pdf'])
+        ->middleware('can:export,thirteenth_month')
+        ->name('thirteenth-months.report.pdf');
+    Route::get('thirteenth-months/{thirteenth_month}/report/excel', [ThirteenthMonthReportController::class, 'excel'])
+        ->middleware('can:export,thirteenth_month')
+        ->name('thirteenth-months.report.excel');
+    Route::resource('thirteenth-months', ThirteenthMonthRunController::class)
+        ->only(['index', 'create', 'store', 'show', 'update', 'destroy'])
+        ->middlewareFor('index', 'can:viewAny,'.ThirteenthMonthRun::class)
+        ->middlewareFor('show', 'can:view,thirteenth_month')
+        ->middlewareFor(['create', 'store'], 'can:create,'.ThirteenthMonthRun::class)
+        ->middlewareFor('update', 'can:update,thirteenth_month')
+        ->middlewareFor('destroy', 'can:delete,thirteenth_month');
 
     Route::patch('quotations/{quotation}/submit', [QuotationController::class, 'submit'])
         ->middleware('can:submit,quotation')

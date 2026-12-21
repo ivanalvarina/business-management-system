@@ -5,6 +5,7 @@ import {
     Building2,
     FileArchive,
     FileText,
+    Gift,
     LayoutGrid,
     ListTodo,
     Package,
@@ -49,6 +50,7 @@ import { index as purchaseRequestsIndex } from '@/routes/purchase-requests';
 import { index as quotationsIndex } from '@/routes/quotations';
 import { index as receivingReceiptsIndex } from '@/routes/receiving-receipts';
 import { index as reportsIndex } from '@/routes/reports';
+import { index as thirteenthMonthsIndex } from '@/routes/thirteenth-months';
 import { index as vendorsIndex } from '@/routes/vendors';
 import { index as workBoardsIndex } from '@/routes/work-boards';
 import type { NavSection } from '@/types';
@@ -117,6 +119,12 @@ const navigationSections = computed<NavSection[]>(() =>
                     href: payrollsIndex(),
                     icon: PhilippinePeso,
                     permission: 'payrolls.view',
+                },
+                {
+                    title: '13th Month',
+                    href: thirteenthMonthsIndex(),
+                    icon: Gift,
+                    permission: 'thirteenth-months.view',
                 },
             ],
         },
