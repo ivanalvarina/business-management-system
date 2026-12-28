@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Head } from '@inertiajs/vue3';
 import { computed } from 'vue';
+import { fillerRowCount } from '@/lib/print';
 
 type Item = { id: number; quantity: string; description: string };
 type Receipt = {
@@ -22,7 +23,10 @@ type Receipt = {
 const props = defineProps<{ receivingReceipt: Receipt }>();
 
 const fillerRows = computed(() =>
-    Math.max(0, 17 - props.receivingReceipt.items.length),
+    fillerRowCount(
+        17,
+        props.receivingReceipt.items.map((item) => item.description),
+    ),
 );
 
 setTimeout(() => window.print(), 500);

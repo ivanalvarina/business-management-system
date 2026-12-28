@@ -6,6 +6,7 @@ use App\Http\Requests\StoreVendorRequest;
 use App\Http\Requests\UpdateVendorRequest;
 use App\Models\AuditLog;
 use App\Models\Company;
+use App\Models\DocumentSequence;
 use App\Models\User;
 use App\Models\Vendor;
 use App\Models\VendorCategory;
@@ -123,6 +124,7 @@ class VendorController extends Controller
         $vendor = DB::transaction(function () use ($request, $validated): Vendor {
             $vendor = Vendor::create([
                 ...$this->vendorAttributes($validated),
+                'vendor_code' => DocumentSequence::nextMasterCode('vendor'),
                 'vendor_category_id' => $this->resolveCategoryId($validated),
                 'created_by' => $request->user()->id,
             ]);
@@ -234,8 +236,8 @@ class VendorController extends Controller
      */
     private function vendorAttributes(array $validated): array
     {
+        // vendor_code is set once on create and never changed, because it is printed on documents.
         return [
-            'vendor_code' => $validated['vendor_code'],
             'vendor_name' => $validated['vendor_name'],
             'trade_name' => $validated['trade_name'] ?? null,
             'tin' => $validated['tin'] ?? null,

@@ -55,27 +55,33 @@ test('authorized users can create clients for multiple companies with contacts',
         ])
         ->assertRedirect();
 
-    $client = Client::where('client_code', 'CLI-001')->firstOrFail();
+    $client = Client::where('client_name', 'Acme Customer')->firstOrFail();
 
-    expect($client->companies()->pluck('companies.id')->sort()->values()->all())
+    expect($client->client_code)->toBe('CLT-000001')
+        ->and($client->companies()->pluck('companies.id')->sort()->values()->all())
         ->toBe([$firstCompany->id, $secondCompany->id])
         ->and($client->contactPeople()->count())->toBe(2)
         ->and($client->contactPeople()->where('is_primary', true)->first()?->name)->toBe('Jane Buyer');
 });
 
-test('client code and company relationships must be unique', function () {
+test('client codes are assigned automatically, skip taken codes, and company links must be unique', function () {
     $admin = userWithPermissions(['clients.create', 'companies.access-all']);
     $company = Company::factory()->create();
-    Client::factory()->create(['client_code' => 'CLI-001']);
+    Client::factory()->create(['client_code' => 'CLT-000001']);
 
-    $this->actingAs($admin)
-        ->post(route('clients.store'), [
-            'client_code' => 'CLI-001',
-            'client_name' => 'Duplicate Client',
-            'status' => Client::STATUS_ACTIVE,
-            'company_ids' => [$company->id],
-        ])
-        ->assertSessionHasErrors('client_code');
+    foreach (['First Client', 'Second Client'] as $name) {
+        $this->actingAs($admin)
+            ->post(route('clients.store'), [
+                'client_code' => 'TYPED',
+                'client_name' => $name,
+                'status' => Client::STATUS_ACTIVE,
+                'company_ids' => [$company->id],
+            ])
+            ->assertSessionHasNoErrors();
+    }
+
+    expect(Client::where('client_name', 'First Client')->firstOrFail()->client_code)->toBe('CLT-000002')
+        ->and(Client::where('client_name', 'Second Client')->firstOrFail()->client_code)->toBe('CLT-000003');
 
     $this->actingAs($admin)
         ->post(route('clients.store'), [
@@ -161,7 +167,7 @@ test('client assignment cannot include unauthorized companies', function () {
         ])
         ->assertSessionHasErrors('company_ids');
 
-    expect(Client::where('client_code', 'CLI-003')->exists())->toBeFalse();
+    expect(Client::where('client_name', 'Unauthorized Company Client')->exists())->toBeFalse();
 });
 
 test('authorized users can update and deactivate clients', function () {

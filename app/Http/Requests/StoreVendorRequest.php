@@ -27,7 +27,6 @@ class StoreVendorRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'vendor_code' => ['required', 'string', 'max:50', 'unique:vendors,vendor_code'],
             'vendor_name' => ['required', 'string', 'max:255'],
             'trade_name' => ['nullable', 'string', 'max:255'],
             'tin' => ['nullable', 'string', 'max:255'],

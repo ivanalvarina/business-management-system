@@ -52,7 +52,6 @@ class UpdateClientPurchaseOrderRequest extends FormRequest
             'po_date' => ['required', 'date'],
             'currency' => ['required', 'string', 'size:3'],
             'amount' => ['nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:9999999999999.99'],
-            'status' => ['required', Rule::in(ClientPurchaseOrder::statuses())],
             'received_at' => ['nullable', 'date'],
             'notes' => ['nullable', 'string'],
             'items' => ['required', 'array', 'min:1'],
@@ -78,7 +77,6 @@ class UpdateClientPurchaseOrderRequest extends FormRequest
                 $this->validateClientCompany($validator);
                 $this->validateQuotationLink($validator);
                 $this->validateNotFulfilled($validator);
-                $this->validateEditableStatus($validator);
                 $this->validateItems($validator);
             },
         ];
@@ -154,13 +152,20 @@ class UpdateClientPurchaseOrderRequest extends FormRequest
             return;
         }
 
+        /** @var ClientPurchaseOrder $clientPurchaseOrder */
+        $clientPurchaseOrder = $this->route('client_purchase_order');
+        $alreadyLinkedIds = $clientPurchaseOrder->quotations()->pluck('quotations.id');
+
         foreach ($quotations as $quotation) {
             if (! $this->user()?->canAccessCompany($quotation->company)) {
                 $validator->errors()->add('quotation_ids', __('One or more selected quotations are not accessible.'));
             }
 
-            if ($quotation->status !== Quotation::STATUS_APPROVED) {
-                $validator->errors()->add('quotation_ids', __('Only approved quotations can be linked to client purchase orders.'));
+            // This Client PO's own quotations are already accepted; keep allowing them.
+            $isOwnAcceptedQuotation = $quotation->status === Quotation::STATUS_ACCEPTED && $alreadyLinkedIds->contains($quotation->id);
+
+            if ($quotation->status !== Quotation::STATUS_APPROVED && ! $isOwnAcceptedQuotation) {
+                $validator->errors()->add('quotation_ids', __('Only approved quotations that are not on another client purchase order can be linked.'));
             }
 
             if ((int) $quotation->company_id !== $this->integer('company_id') || (int) $quotation->client_id !== $this->integer('client_id')) {
@@ -193,17 +198,6 @@ class UpdateClientPurchaseOrderRequest extends FormRequest
         }
     }
 
-    private function validateEditableStatus(Validator $validator): void
-    {
-        if ($validator->errors()->has('status')) {
-            return;
-        }
-
-        if (in_array($this->string('status')->toString(), [ClientPurchaseOrder::STATUS_FULFILLED, ClientPurchaseOrder::STATUS_COMPLETED], true)) {
-            $validator->errors()->add('status', __('Use the Client PO action buttons to fulfill or complete this record.'));
-        }
-    }
-
     private function validateItems(Validator $validator): void
     {
         if ($validator->errors()->has('items')) {
@@ -217,13 +211,22 @@ class UpdateClientPurchaseOrderRequest extends FormRequest
                 continue;
             }
 
-            $isActive = ProductService::query()
+            $productService = ProductService::query()
                 ->whereKey($productServiceId)
                 ->where('status', ProductService::STATUS_ACTIVE)
-                ->exists();
+                ->first(['id', 'type']);
 
-            if (! $isActive) {
+            if ($productService === null) {
                 $validator->errors()->add("items.{$index}.product_service_id", __('The selected product or service is not active.'));
+
+                continue;
+            }
+
+            $quantity = (float) ($item['quantity'] ?? 0);
+
+            // Stock is counted in whole units, so a product line cannot be 0.5; services can.
+            if ($productService->type === ProductService::TYPE_PRODUCT && floor($quantity) !== $quantity) {
+                $validator->errors()->add("items.{$index}.quantity", __('Products are counted in whole units. Use a whole number.'));
             }
         }
     }

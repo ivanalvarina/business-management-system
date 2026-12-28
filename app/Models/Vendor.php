@@ -57,7 +57,7 @@ class Vendor extends Model
     public static function findOrCreateForCompany(string $name, int $companyId, ?int $createdBy): self
     {
         $vendor = self::query()->named($name)->first() ?? self::create([
-            'vendor_code' => DocumentSequence::nextVendorCode(),
+            'vendor_code' => DocumentSequence::nextMasterCode('vendor'),
             'vendor_name' => Str::squish($name),
             'vendor_category_id' => VendorCategory::query()->firstOrCreate(
                 ['name' => 'Uncategorized'],

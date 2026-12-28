@@ -38,9 +38,9 @@ test('authorized users can create companies and assign user access', function ()
         ])
         ->assertRedirect();
 
-    $company = Company::where('company_code', 'ACME')->firstOrFail();
+    $company = Company::where('company_name', 'Acme Corporation')->firstOrFail();
 
-    expect($company->company_name)->toBe('Acme Corporation')
+    expect($company->company_code)->toBe('CMP-0001')
         ->and($company->purchasing_assistant_name)->toBe('Harold Asuncion')
         ->and($company->corporate_sales_manager_name)->toBe('Rose Paguia')
         ->and($company->activeQuotationTemplate)->toBeInstanceOf(QuotationTemplate::class)
@@ -53,18 +53,21 @@ test('authorized users can create companies and assign user access', function ()
     Storage::disk('public')->assertExists($company->activeQuotationTemplate->stored_path);
 });
 
-test('company code must be unique', function () {
+test('company codes are assigned automatically, skip taken codes and ignore a typed code', function () {
     $admin = userWithPermissions(['companies.create', 'companies.access-all']);
-    Company::factory()->create(['company_code' => 'ACME']);
+    Company::factory()->create(['company_code' => 'CMP-0001']);
 
     $this->actingAs($admin)
         ->post(route('companies.store'), [
-            'company_code' => 'ACME',
-            'company_name' => 'Duplicate Company',
+            'company_code' => 'TYPED',
+            'company_name' => 'Second Company',
             'status' => Company::STATUS_ACTIVE,
             'user_ids' => [],
         ])
-        ->assertSessionHasErrors('company_code');
+        ->assertSessionHasNoErrors();
+
+    expect(Company::where('company_name', 'Second Company')->firstOrFail()->company_code)->toBe('CMP-0002')
+        ->and(Company::where('company_code', 'TYPED')->exists())->toBeFalse();
 });
 
 test('scoped users only see assigned companies', function () {
@@ -116,7 +119,7 @@ test('authorized users can update deactivate and delete companies', function () 
         ])
         ->assertRedirect(route('companies.index'));
 
-    expect($company->fresh()->company_code)->toBe('NEW')
+    expect($company->fresh()->company_code)->toBe('OLD')
         ->and($company->fresh()->purchasing_assistant_name)->toBe('Updated Buyer')
         ->and($company->fresh()->corporate_sales_manager_name)->toBe('Updated Manager')
         ->and($company->fresh()->activeQuotationTemplate->name)->toBe('LEEPE PDF Template');

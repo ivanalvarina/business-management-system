@@ -6,6 +6,7 @@ use App\Http\Requests\StoreCompanyRequest;
 use App\Http\Requests\UpdateCompanyRequest;
 use App\Models\AuditLog;
 use App\Models\Company;
+use App\Models\DocumentSequence;
 use App\Models\QuotationTemplate;
 use App\Models\User;
 use App\Support\AuditLogger;
@@ -97,7 +98,10 @@ class CompanyController extends Controller
             $validated['logo'] = $request->file('logo')->store('company-logos', 'public');
         }
 
-        $company = Company::create($this->companyAttributes($validated));
+        $company = Company::create([
+            ...$this->companyAttributes($validated),
+            'company_code' => DocumentSequence::nextMasterCode('company'),
+        ]);
         $this->storeQuotationTemplate($company, $validated, $request);
 
         $userIds = $validated['user_ids'] ?? [];
@@ -266,8 +270,8 @@ class CompanyController extends Controller
      */
     private function companyAttributes(array $validated): array
     {
+        // company_code is set once on create and never changed, because it is printed on documents.
         return [
-            'company_code' => $validated['company_code'],
             'company_name' => $validated['company_name'],
             'trade_name' => $validated['trade_name'] ?? null,
             'tin' => $validated['tin'] ?? null,

@@ -253,14 +253,24 @@ test('authorized users can update client purchase orders', function () {
             'client_po_no' => 'CLIENT-PO-002',
             'currency' => 'usd',
             'amount' => '2000.25',
-            'status' => ClientPurchaseOrder::STATUS_CONFIRMED,
         ])
         ->assertRedirect(route('client-pos.show', $clientPurchaseOrder));
 
     expect($clientPurchaseOrder->fresh()->client_po_no)->toBe('CLIENT-PO-002')
         ->and($clientPurchaseOrder->fresh()->currency)->toBe('USD')
         ->and($clientPurchaseOrder->fresh()->amount)->toBe('15000.75')
-        ->and($clientPurchaseOrder->fresh()->status)->toBe(ClientPurchaseOrder::STATUS_CONFIRMED);
+        ->and($clientPurchaseOrder->fresh()->status)->toBe(ClientPurchaseOrder::STATUS_RECEIVED);
+});
+
+test('the status cannot be set through the form; only the action buttons change it', function () {
+    $user = userWithPermissions(['client-pos.create', 'client-pos.view']);
+    [$company, $client] = clientPoCompanyClient($user);
+
+    $this->actingAs($user)
+        ->post(route('client-pos.store'), [...clientPoPayload($company, $client), 'status' => ClientPurchaseOrder::STATUS_PROCESSING])
+        ->assertRedirect();
+
+    expect(ClientPurchaseOrder::firstOrFail()->status)->toBe(ClientPurchaseOrder::STATUS_RECEIVED);
 });
 
 test('client purchase orders cannot be fulfilled through ordinary edit updates', function () {
@@ -277,9 +287,10 @@ test('client purchase orders cannot be fulfilled through ordinary edit updates',
             ...clientPoPayload($company, $client),
             'status' => ClientPurchaseOrder::STATUS_FULFILLED,
         ])
-        ->assertSessionHasErrors('status');
+        ->assertRedirect();
 
-    expect($clientPurchaseOrder->fresh()->status)->toBe(ClientPurchaseOrder::STATUS_PROCESSING);
+    expect($clientPurchaseOrder->fresh()->status)->toBe(ClientPurchaseOrder::STATUS_PROCESSING)
+        ->and($clientPurchaseOrder->fresh()->fulfilled_at)->toBeNull();
 });
 
 test('client purchase orders can contain product and service line items with server calculated totals', function () {
@@ -517,4 +528,64 @@ test('public product availability reflects fulfilled stock deduction', function 
     $this->get(route('public-products.show', $token))
         ->assertOk()
         ->assertSee('OUT OF STOCK');
+});
+
+test('a client purchase order accepts its quotations and releases them when cancelled or unlinked', function () {
+    $user = userWithPermissions(['client-pos.create', 'client-pos.edit', 'client-pos.view', 'client-pos.cancel']);
+    [$company, $client] = clientPoCompanyClient($user);
+    $quotation = Quotation::factory()->create([
+        'company_id' => $company->id,
+        'client_id' => $client->id,
+        'status' => Quotation::STATUS_APPROVED,
+    ]);
+
+    $this->actingAs($user)->post(route('client-pos.store'), clientPoPayload($company, $client, $quotation))->assertRedirect();
+    $clientPurchaseOrder = ClientPurchaseOrder::firstOrFail();
+
+    expect($quotation->fresh()->status)->toBe(Quotation::STATUS_ACCEPTED);
+
+    $this->actingAs($user)
+        ->post(route('client-pos.store'), [...clientPoPayload($company, $client, $quotation), 'client_po_no' => 'CLIENT-PO-OTHER'])
+        ->assertSessionHasErrors('quotation_ids');
+
+    $this->actingAs($user)
+        ->put(route('client-pos.update', $clientPurchaseOrder), clientPoPayload($company, $client, $quotation))
+        ->assertSessionHasNoErrors();
+
+    expect($quotation->fresh()->status)->toBe(Quotation::STATUS_ACCEPTED);
+
+    $this->actingAs($user)
+        ->put(route('client-pos.update', $clientPurchaseOrder), clientPoPayload($company, $client))
+        ->assertSessionHasNoErrors();
+
+    expect($quotation->fresh()->status)->toBe(Quotation::STATUS_APPROVED);
+
+    $this->actingAs($user)->put(route('client-pos.update', $clientPurchaseOrder), clientPoPayload($company, $client, $quotation));
+    $this->actingAs($user)->patch(route('client-pos.cancel', $clientPurchaseOrder))->assertRedirect();
+
+    expect($quotation->fresh()->status)->toBe(Quotation::STATUS_APPROVED);
+});
+
+test('product lines on a client purchase order must be whole numbers, services may be partial', function () {
+    $user = userWithPermissions(['client-pos.create', 'client-pos.view']);
+    [$company, $client] = clientPoCompanyClient($user);
+    $product = ProductService::factory()->create(['type' => ProductService::TYPE_PRODUCT, 'quantity' => 50]);
+    $service = ProductService::factory()->create(['type' => ProductService::TYPE_SERVICE]);
+    $line = fn (ProductService $productService, string $quantity): array => [
+        'product_service_id' => $productService->id,
+        'description' => $productService->name,
+        'quantity' => $quantity,
+        'unit' => 'unit',
+        'unit_price' => '100.00',
+        'discount' => '0.00',
+        'tax' => '0.00',
+    ];
+
+    $this->actingAs($user)
+        ->post(route('client-pos.store'), [...clientPoPayload($company, $client), 'items' => [$line($product, '0.5')]])
+        ->assertSessionHasErrors(['items.0.quantity' => 'Products are counted in whole units. Use a whole number.']);
+
+    $this->actingAs($user)
+        ->post(route('client-pos.store'), [...clientPoPayload($company, $client), 'items' => [$line($product, '2'), $line($service, '1.5')]])
+        ->assertSessionHasNoErrors();
 });

@@ -379,7 +379,9 @@ const submit = () => {
                 <CardTitle class="text-base">Details</CardTitle>
             </CardHeader>
             <CardContent class="px-4">
-                <div class="grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                <div
+                    class="grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-3"
+                >
                     <div class="grid gap-1.5">
                         <Label for="company_id"
                             >Company
@@ -555,7 +557,7 @@ const submit = () => {
                                         v-model="line.description"
                                         rows="1"
                                         placeholder="Item description, e.g. Dell Latitude 5450 laptop"
-                                        class="field-sizing-content min-h-8 w-full resize-y rounded-md border border-input bg-background px-2 py-1.5 text-sm"
+                                        class="field-sizing-content max-h-16 min-h-8 w-full resize-y overflow-y-auto rounded-md border border-input bg-background px-2 py-1.5 text-sm focus:max-h-80"
                                     />
                                     <InputError
                                         :message="

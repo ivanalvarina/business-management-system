@@ -28,27 +28,30 @@ test('authorized users can create product and service catalog items', function (
         ])
         ->assertRedirect();
 
-    $item = ProductService::where('code', 'ITEM-001')->firstOrFail();
+    $item = ProductService::where('name', 'Steel Bracket')->firstOrFail();
 
-    expect($item->type)->toBe(ProductService::TYPE_PRODUCT)
+    expect($item->code)->toBe('PRD-000001')
+        ->and($item->type)->toBe(ProductService::TYPE_PRODUCT)
         ->and($item->default_price)->toBe('1250.50')
         ->and($item->isActive())->toBeTrue();
 });
 
-test('codes are unique and decimal values are validated', function () {
+test('services get their own automatic code series, and decimal values are validated', function () {
     $user = userWithPermissions('products-services.create');
-    ProductService::factory()->create(['code' => 'ITEM-001']);
+    ProductService::factory()->create(['code' => 'SVC-000001']);
 
     $this->actingAs($user)
         ->post(route('product-services.store'), [
-            'code' => 'ITEM-001',
+            'code' => 'TYPED',
             'type' => ProductService::TYPE_SERVICE,
             'name' => 'Installation',
             'unit' => 'hour',
             'default_price' => '100.00',
             'status' => ProductService::STATUS_ACTIVE,
         ])
-        ->assertSessionHasErrors('code');
+        ->assertSessionHasNoErrors();
+
+    expect(ProductService::where('name', 'Installation')->firstOrFail()->code)->toBe('SVC-000002');
 
     $this->actingAs($user)
         ->post(route('product-services.store'), [
@@ -107,7 +110,7 @@ test('authorized users can update and deactivate catalog items', function () {
         ])
         ->assertRedirect(route('product-services.show', $item));
 
-    expect($item->fresh()->code)->toBe('NEW')
+    expect($item->fresh()->code)->toBe('OLD')
         ->and($item->fresh()->default_price)->toBe('250.75');
 
     $this->actingAs($user)
@@ -144,8 +147,8 @@ test('products support quantity and services reset quantity to zero', function (
         ])
         ->assertRedirect();
 
-    expect(ProductService::where('code', 'QTY-001')->firstOrFail()->quantity)->toBe(25)
-        ->and(ProductService::where('code', 'QTY-002')->firstOrFail()->quantity)->toBe(0);
+    expect(ProductService::where('name', 'Stocked Product')->firstOrFail()->quantity)->toBe(25)
+        ->and(ProductService::where('name', 'Service Item')->firstOrFail()->quantity)->toBe(0);
 });
 
 test('quantity cannot be negative', function () {
@@ -183,7 +186,7 @@ test('products can upload images with first image primary by default', function 
         ])
         ->assertRedirect();
 
-    $product = ProductService::where('code', 'IMG-001')->firstOrFail();
+    $product = ProductService::where('name', 'Image Product')->firstOrFail();
 
     expect($product->images)->toHaveCount(2)
         ->and($product->images()->where('is_primary', true)->firstOrFail()->original_filename)->toBe('first.jpg');
@@ -205,7 +208,7 @@ test('products can upload five images and reject a sixth image', function () {
         ])
         ->assertRedirect();
 
-    expect(ProductService::where('code', 'IMG-005')->firstOrFail()->images)->toHaveCount(5);
+    expect(ProductService::where('name', 'Five Image Product')->firstOrFail()->images)->toHaveCount(5);
 
     $this->actingAs($user)
         ->post(route('product-services.store'), [

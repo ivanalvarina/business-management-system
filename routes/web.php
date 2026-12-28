@@ -14,6 +14,7 @@ use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\EmployeeController;
 use App\Http\Controllers\EodAttachmentController;
 use App\Http\Controllers\EodReportController;
+use App\Http\Controllers\FinancialReportController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PayrollBulkPayslipController;
 use App\Http\Controllers\PayrollController;
@@ -82,6 +83,12 @@ Route::middleware(['auth', 'verified', 'active'])->group(function () {
     Route::get('reports/export', [ReportController::class, 'export'])
         ->middleware('can:reports.view')
         ->name('reports.export');
+    Route::get('reports/financial', [FinancialReportController::class, 'index'])
+        ->middleware('can:reports.financial')
+        ->name('reports.financial');
+    Route::get('reports/financial/export', [FinancialReportController::class, 'export'])
+        ->middleware('can:reports.financial')
+        ->name('reports.financial.export');
 
     Route::patch('current-company/{company}', [CurrentCompanyController::class, 'update'])
         ->name('current-company.update');

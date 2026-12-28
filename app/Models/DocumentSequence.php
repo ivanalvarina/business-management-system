@@ -52,15 +52,28 @@ class DocumentSequence extends Model
         return sprintf('RR-%d-%06d', $year, $number);
     }
 
+    public const MASTER_CODES = [
+        'company' => ['prefix' => 'CMP', 'digits' => 4, 'table' => 'companies', 'column' => 'company_code'],
+        'client' => ['prefix' => 'CLT', 'digits' => 6, 'table' => 'clients', 'column' => 'client_code'],
+        'vendor' => ['prefix' => 'VEN', 'digits' => 6, 'table' => 'vendors', 'column' => 'vendor_code'],
+        'product' => ['prefix' => 'PRD', 'digits' => 6, 'table' => 'product_services', 'column' => 'code'],
+        'service' => ['prefix' => 'SVC', 'digits' => 6, 'table' => 'product_services', 'column' => 'code'],
+    ];
+
     /**
-     * VEN-000001, VEN-000002, ... One running series (year 0), since vendor codes do not restart yearly.
-     * Skips numbers an admin already used by typing a code by hand.
+     * Next master data code, e.g. CMP-0001, CLT-000001, VEN-000001, PRD-000001, SVC-000001.
+     * One running series per prefix (year 0), since these codes do not restart yearly.
+     * Skips any code that already exists (older or hand-typed codes are kept as they are).
+     *
+     * @param  key-of<self::MASTER_CODES>  $kind
      */
-    public static function nextVendorCode(): string
+    public static function nextMasterCode(string $kind): string
     {
+        ['prefix' => $prefix, 'digits' => $digits, 'table' => $table, 'column' => $column] = self::MASTER_CODES[$kind];
+
         do {
-            $code = sprintf('VEN-%06d', self::nextNumber('VEN', 0));
-        } while (Vendor::query()->where('vendor_code', $code)->exists());
+            $code = sprintf('%s-%0'.$digits.'d', $prefix, self::nextNumber($prefix, 0));
+        } while (DB::table($table)->where($column, $code)->exists());
 
         return $code;
     }

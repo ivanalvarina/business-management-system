@@ -21,7 +21,6 @@ defineOptions({
 });
 
 const form = useForm({
-    code: '',
     type: 'product',
     name: '',
     description: '',
@@ -64,8 +63,11 @@ const submit = () =>
                     <div class="grid gap-4 md:grid-cols-2">
                         <div class="grid gap-2">
                             <Label for="code">Code</Label>
-                            <Input id="code" v-model="form.code" />
-                            <InputError :message="form.errors.code" />
+                            <Input
+                                id="code"
+                                model-value="Assigned automatically when saved"
+                                disabled
+                            />
                         </div>
                         <div class="grid gap-2">
                             <Label for="name">Name</Label>

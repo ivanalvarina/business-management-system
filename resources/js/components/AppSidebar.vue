@@ -16,6 +16,7 @@ import {
     ShieldCheck,
     ShoppingCart,
     Store,
+    TrendingUp,
     UserRound,
     Users,
     Workflow,
@@ -49,7 +50,10 @@ import { index as purchaseOrdersIndex } from '@/routes/purchase-orders';
 import { index as purchaseRequestsIndex } from '@/routes/purchase-requests';
 import { index as quotationsIndex } from '@/routes/quotations';
 import { index as receivingReceiptsIndex } from '@/routes/receiving-receipts';
-import { index as reportsIndex } from '@/routes/reports';
+import {
+    financial as financialReport,
+    index as reportsIndex,
+} from '@/routes/reports';
 import { index as thirteenthMonthsIndex } from '@/routes/thirteenth-months';
 import { index as vendorsIndex } from '@/routes/vendors';
 import { index as workBoardsIndex } from '@/routes/work-boards';
@@ -197,6 +201,12 @@ const navigationSections = computed<NavSection[]>(() =>
                     href: reportsIndex(),
                     icon: BarChart3,
                     permission: 'reports.view',
+                },
+                {
+                    title: 'Income vs Expenses',
+                    href: financialReport(),
+                    icon: TrendingUp,
+                    permission: 'reports.financial',
                 },
             ],
         },

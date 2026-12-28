@@ -26,7 +26,6 @@ class StoreProductServiceRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'code' => ['required', 'string', 'max:50', 'unique:product_services,code'],
             'type' => ['required', Rule::in([ProductService::TYPE_PRODUCT, ProductService::TYPE_SERVICE])],
             'name' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string'],

@@ -55,7 +55,7 @@ class ClientPurchaseOrderController extends Controller
             'clients' => $this->clientOptions($user),
             'statuses' => ClientPurchaseOrder::statuses(),
             'clientPurchaseOrders' => ClientPurchaseOrder::query()
-                ->select(['id', 'company_id', 'client_id', 'quotation_id', 'client_po_no', 'po_date', 'currency', 'amount', 'status', 'received_at'])
+                ->select(['id', 'company_id', 'client_id', 'client_po_no', 'po_date', 'currency', 'amount', 'status', 'received_at'])
                 ->with(['company:id,company_code,company_name', 'client:id,client_code,client_name', 'quotations:id,quotation_no'])
                 ->when(! $user->hasGlobalCompanyAccess(), fn (Builder $query) => $query->whereHas(
                     'company.users',
@@ -102,8 +102,10 @@ class ClientPurchaseOrderController extends Controller
     public function store(StoreClientPurchaseOrderRequest $request, AuditLogger $audit): RedirectResponse
     {
         $clientPurchaseOrder = DB::transaction(function () use ($request): ClientPurchaseOrder {
+            // A new Client PO always starts as received; only the action buttons move it on.
             $clientPurchaseOrder = ClientPurchaseOrder::create([
                 ...$this->attributes($request->validated()),
+                'status' => ClientPurchaseOrder::STATUS_RECEIVED,
                 'received_by' => $request->user()->id,
                 'received_at' => $request->validated('received_at') ?? now(),
             ]);
@@ -113,6 +115,7 @@ class ClientPurchaseOrderController extends Controller
             return $clientPurchaseOrder->fresh();
         });
         $audit->record('client-pos', 'created', $clientPurchaseOrder, newValues: $clientPurchaseOrder->only($this->auditedAttributes()), request: $request);
+        $this->syncQuotationAcceptance($request->validated('quotation_ids') ?? [], $clientPurchaseOrder, $request, $audit);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Client purchase order recorded.')]);
 
@@ -162,7 +165,7 @@ class ClientPurchaseOrderController extends Controller
 
         return Inertia::render('client-pos/Edit', [
             'clientPurchaseOrder' => $this->formPayload($clientPurchaseOrder),
-            ...$this->formOptions($request->user()),
+            ...$this->formOptions($request->user(), $clientPurchaseOrder),
         ]);
     }
 
@@ -172,12 +175,14 @@ class ClientPurchaseOrderController extends Controller
     public function update(UpdateClientPurchaseOrderRequest $request, ClientPurchaseOrder $clientPurchaseOrder, AuditLogger $audit): RedirectResponse
     {
         $oldValues = $clientPurchaseOrder->only($this->auditedAttributes());
+        $previousQuotationIds = $clientPurchaseOrder->quotations()->pluck('quotations.id')->all();
         DB::transaction(function () use ($request, $clientPurchaseOrder): void {
             $clientPurchaseOrder->update($this->attributes($request->validated()));
             $clientPurchaseOrder->quotations()->sync($request->validated('quotation_ids') ?? []);
             $this->syncItems($clientPurchaseOrder, $request->validated('items'));
         });
         $audit->recordChanges('client-pos', 'updated', $clientPurchaseOrder, $oldValues, $clientPurchaseOrder->getChanges(), $request);
+        $this->syncQuotationAcceptance([...$previousQuotationIds, ...($request->validated('quotation_ids') ?? [])], $clientPurchaseOrder, $request, $audit);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Client purchase order updated.')]);
 
@@ -223,7 +228,8 @@ class ClientPurchaseOrderController extends Controller
             $productQuantities = $items
                 ->filter(fn (ClientPurchaseOrderItem $item): bool => $item->productService?->type === ProductService::TYPE_PRODUCT)
                 ->groupBy('product_service_id')
-                ->map(fn ($items): int => (int) ceil($items->sum(fn (ClientPurchaseOrderItem $item): float => (float) $item->quantity)));
+                // Product lines are whole numbers (checked on save), so round() only drops float noise.
+                ->map(fn ($items): int => (int) round($items->sum(fn (ClientPurchaseOrderItem $item): float => (float) $item->quantity)));
 
             $products = ProductService::query()
                 ->whereIn('id', $productQuantities->keys()->all())
@@ -291,6 +297,7 @@ class ClientPurchaseOrderController extends Controller
     {
         Gate::authorize('cancel', $clientPurchaseOrder);
         $this->transition($request, $clientPurchaseOrder, ClientPurchaseOrder::STATUS_CANCELLED, $audit, 'cancelled', ['cancelled_at' => now()]);
+        $this->syncQuotationAcceptance($clientPurchaseOrder->quotations()->pluck('quotations.id'), $clientPurchaseOrder, $request, $audit);
 
         return back();
     }
@@ -302,9 +309,11 @@ class ClientPurchaseOrderController extends Controller
     {
         Gate::authorize('delete', $clientPurchaseOrder);
         $oldValues = $clientPurchaseOrder->only($this->auditedAttributes());
+        $quotationIds = $clientPurchaseOrder->quotations()->pluck('quotations.id')->all();
 
         $clientPurchaseOrder->delete();
         $audit->record('client-pos', 'deleted', $clientPurchaseOrder, oldValues: $oldValues, request: $request);
+        $this->syncQuotationAcceptance($quotationIds, $clientPurchaseOrder, $request, $audit);
 
         Inertia::flash('toast', ['type' => 'success', 'message' => __('Client purchase order deleted.')]);
 
@@ -320,14 +329,10 @@ class ClientPurchaseOrderController extends Controller
         return [
             'company_id' => $validated['company_id'],
             'client_id' => $validated['client_id'],
-            'quotation_id' => null,
             'client_po_no' => $validated['client_po_no'],
             'po_date' => $validated['po_date'],
             'currency' => strtoupper($validated['currency']),
             'amount' => '0.00',
-            'status' => in_array($validated['status'], [ClientPurchaseOrder::STATUS_FULFILLED, ClientPurchaseOrder::STATUS_COMPLETED], true)
-                ? ClientPurchaseOrder::STATUS_RECEIVED
-                : $validated['status'],
             'received_at' => $validated['received_at'] ?? null,
             'notes' => $validated['notes'] ?? null,
         ];
@@ -336,15 +341,33 @@ class ClientPurchaseOrderController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function formOptions(User $user): array
+    private function formOptions(User $user, ?ClientPurchaseOrder $editedClientPurchaseOrder = null): array
     {
         return [
             'companies' => $this->companyOptions($user),
             'clients' => $this->clientOptions($user),
-            'quotations' => $this->quotationOptions($user),
-            'statuses' => ClientPurchaseOrder::statuses(),
+            'quotations' => $this->quotationOptions($user, $editedClientPurchaseOrder),
             'productServices' => $this->productServiceOptions(),
         ];
+    }
+
+    /**
+     * Keeps each linked quotation's status in line with its Client POs (approved <-> accepted) and logs each change.
+     *
+     * @param  iterable<int>  $quotationIds
+     */
+    private function syncQuotationAcceptance(iterable $quotationIds, ClientPurchaseOrder $clientPurchaseOrder, Request $request, AuditLogger $audit): void
+    {
+        foreach (Quotation::syncAcceptance($quotationIds) as $quotation) {
+            $accepted = $quotation->status === Quotation::STATUS_ACCEPTED;
+
+            $audit->record('quotations', $accepted ? 'accepted' : 'reopened', $quotation, oldValues: [
+                'status' => $accepted ? Quotation::STATUS_APPROVED : Quotation::STATUS_ACCEPTED,
+            ], newValues: [
+                'status' => $quotation->status,
+                'client_po_no' => $clientPurchaseOrder->client_po_no,
+            ], request: $request);
+        }
     }
 
     /**
@@ -402,8 +425,10 @@ class ClientPurchaseOrderController extends Controller
     /**
      * @return array<int, array<string, mixed>>
      */
-    private function quotationOptions(User $user): array
+    private function quotationOptions(User $user, ?ClientPurchaseOrder $editedClientPurchaseOrder = null): array
     {
+        $linkedQuotationIds = $editedClientPurchaseOrder?->quotations()->pluck('quotations.id')->all() ?? [];
+
         return Quotation::query()
             ->select(['id', 'quotation_no', 'company_id', 'client_id', 'quotation_date', 'currency', 'total_amount', 'status'])
             ->with('items:id,quotation_id,product_service_id,description,quantity,unit,unit_price,discount,tax,line_total,sort_order')
@@ -411,7 +436,10 @@ class ClientPurchaseOrderController extends Controller
                 'company.users',
                 fn (Builder $query) => $query->whereKey($user->id),
             ))
-            ->where('status', Quotation::STATUS_APPROVED)
+            // Approved quotations are free to order; accepted ones only show on the Client PO that holds them.
+            ->where(fn (Builder $query) => $query
+                ->where('status', Quotation::STATUS_APPROVED)
+                ->orWhereIn('id', $linkedQuotationIds))
             ->latest('quotation_date')
             ->latest('id')
             ->get()

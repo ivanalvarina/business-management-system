@@ -84,7 +84,6 @@ type ClientPurchaseOrderForm = {
     po_date: string;
     currency: string;
     amount: string;
-    status: string;
     received_at: string;
     notes: string;
     items: LineItem[];
@@ -96,7 +95,6 @@ const props = defineProps<{
     clients: ClientOption[];
     quotations: QuotationOption[];
     productServices: ProductServiceOption[];
-    statuses: string[];
     clientPurchaseOrder?: ClientPurchaseOrder;
 }>();
 
@@ -144,18 +142,12 @@ const form = useForm<ClientPurchaseOrderForm>({
     po_date: props.clientPurchaseOrder?.po_date ?? today,
     currency: props.clientPurchaseOrder?.currency ?? 'PHP',
     amount: props.clientPurchaseOrder?.amount ?? '0.00',
-    status: props.clientPurchaseOrder?.status ?? 'received',
     received_at: props.clientPurchaseOrder?.received_at ?? '',
     notes: props.clientPurchaseOrder?.notes ?? '',
     items: props.clientPurchaseOrder?.items?.map(normalizeLineItem) ?? [
         blankLine(),
     ],
 });
-
-const statusLabel = (value: string) =>
-    value
-        .replaceAll('_', ' ')
-        .replace(/\b\w/g, (letter) => letter.toUpperCase());
 
 const money = (value: number | string) => {
     const number = Number(value);
@@ -442,23 +434,10 @@ const submit = () => {
                         <InputError :message="form.errors.received_at" />
                     </div>
 
-                    <div class="grid min-w-0 gap-1.5">
-                        <Label for="status">Status</Label>
-                        <select
-                            id="status"
-                            v-model="form.status"
-                            class="h-9 w-full min-w-0 rounded-md border border-input bg-background px-3 text-sm"
-                        >
-                            <option
-                                v-for="statusOption in statuses"
-                                :key="statusOption"
-                                :value="statusOption"
-                            >
-                                {{ statusLabel(statusOption) }}
-                            </option>
-                        </select>
-                        <InputError :message="form.errors.status" />
-                    </div>
+                    <!-- Status is changed with the action buttons on the Client PO page, not here. -->
+                    <InputError
+                        :message="(form.errors as Record<string, string>).status"
+                    />
 
                     <div class="grid min-w-0 gap-1.5">
                         <Label for="currency">Currency</Label>

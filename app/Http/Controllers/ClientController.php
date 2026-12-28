@@ -7,6 +7,7 @@ use App\Http\Requests\UpdateClientRequest;
 use App\Models\AuditLog;
 use App\Models\Client;
 use App\Models\Company;
+use App\Models\DocumentSequence;
 use App\Models\User;
 use App\Support\AuditLogger;
 use Illuminate\Database\Eloquent\Builder;
@@ -113,6 +114,7 @@ class ClientController extends Controller
         $client = DB::transaction(function () use ($request, $validated): Client {
             $client = Client::create([
                 ...$this->clientAttributes($validated),
+                'client_code' => DocumentSequence::nextMasterCode('client'),
                 'created_by' => $request->user()->id,
             ]);
 
@@ -219,8 +221,8 @@ class ClientController extends Controller
      */
     private function clientAttributes(array $validated): array
     {
+        // client_code is set once on create and never changed, because it is printed on documents.
         return [
-            'client_code' => $validated['client_code'] ?? $this->generateClientCode(),
             'client_name' => $validated['client_name'],
             'trade_name' => $validated['trade_name'] ?? null,
             'tin' => $validated['tin'] ?? null,
@@ -359,29 +361,5 @@ class ClientController extends Controller
     private function auditedAttributes(): array
     {
         return ['client_code', 'client_name', 'trade_name', 'tin', 'email', 'phone', 'billing_address', 'shipping_address', 'status'];
-    }
-
-    /**
-     * Generate a unique client code.
-     * Format: CLT-{YYYYMM}{counter}
-     */
-    private function generateClientCode(): string
-    {
-        $yearMonth = now()->format('ym');
-        $counter = $this->getNextCounter($yearMonth);
-
-        return "CLT-{$yearMonth}{$counter}";
-    }
-
-    /**
-     * Get the next counter for the given year-month prefix.
-     */
-    private function getNextCounter(string $prefix): string
-    {
-        $baseCounter = (int) Client::query()
-            ->where('client_code', 'like', "CLT-{$prefix}%")
-            ->count() + 1;
-
-        return str_pad($baseCounter, 4, '0', STR_PAD_LEFT);
     }
 }

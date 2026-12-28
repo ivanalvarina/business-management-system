@@ -29,11 +29,7 @@ class UpdateVendorRequest extends FormRequest
      */
     public function rules(): array
     {
-        /** @var Vendor $vendor */
-        $vendor = $this->route('vendor');
-
         return [
-            'vendor_code' => ['required', 'string', 'max:50', Rule::unique('vendors', 'vendor_code')->ignore($vendor)],
             'vendor_name' => ['required', 'string', 'max:255'],
             'trade_name' => ['nullable', 'string', 'max:255'],
             'tin' => ['nullable', 'string', 'max:255'],

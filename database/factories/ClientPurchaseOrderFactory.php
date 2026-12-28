@@ -23,7 +23,6 @@ class ClientPurchaseOrderFactory extends Factory
         return [
             'company_id' => Company::factory(),
             'client_id' => Client::factory(),
-            'quotation_id' => null,
             'client_po_no' => fake()->unique()->bothify('CPO-####'),
             'po_date' => fake()->dateTimeBetween('-1 month', '+1 month')->format('Y-m-d'),
             'currency' => 'PHP',

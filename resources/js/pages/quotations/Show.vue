@@ -113,7 +113,7 @@ const statusTone = (value: string) => {
         return 'success';
     }
 
-    if (['for_approval', 'sent'].includes(value)) {
+    if (value === 'for_approval') {
         return 'info';
     }
 

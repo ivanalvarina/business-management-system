@@ -28,11 +28,7 @@ class UpdateProductServiceRequest extends FormRequest
      */
     public function rules(): array
     {
-        /** @var ProductService $productService */
-        $productService = $this->route('product_service');
-
         return [
-            'code' => ['required', 'string', 'max:50', Rule::unique('product_services', 'code')->ignore($productService)],
             'type' => ['required', Rule::in([ProductService::TYPE_PRODUCT, ProductService::TYPE_SERVICE])],
             'name' => ['required', 'string', 'max:255'],
             'description' => ['nullable', 'string'],

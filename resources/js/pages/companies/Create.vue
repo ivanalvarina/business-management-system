@@ -32,7 +32,6 @@ defineOptions({
 });
 
 const form = useForm({
-    company_code: '',
     company_name: '',
     trade_name: '',
     tin: '',
@@ -89,9 +88,9 @@ const submit = () => {
                             <Label for="company_code">Company code</Label>
                             <Input
                                 id="company_code"
-                                v-model="form.company_code"
+                                model-value="Assigned automatically when saved"
+                                disabled
                             />
-                            <InputError :message="form.errors.company_code" />
                         </div>
                         <div class="grid gap-2">
                             <Label for="company_name">Company name</Label>

@@ -27,11 +27,7 @@ class UpdateCompanyRequest extends FormRequest
      */
     public function rules(): array
     {
-        $company = $this->route('company');
-        $companyId = $company instanceof Company ? $company->id : $company;
-
         return [
-            'company_code' => ['required', 'string', 'max:50', Rule::unique('companies', 'company_code')->ignore($companyId)],
             'company_name' => ['required', 'string', 'max:255'],
             'trade_name' => ['nullable', 'string', 'max:255'],
             'tin' => ['nullable', 'string', 'max:50'],

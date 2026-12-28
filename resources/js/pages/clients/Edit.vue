@@ -71,7 +71,6 @@ const blankContact = (isPrimary = false): ContactForm => ({
 });
 
 const form = useForm({
-    client_code: props.client.client_code,
     client_name: props.client.client_name,
     trade_name: props.client.trade_name ?? '',
     tin: props.client.tin ?? '',
@@ -139,10 +138,9 @@ const submit = () => {
                             <Label for="client_code">Client code</Label>
                             <Input
                                 id="client_code"
-                                v-model="form.client_code"
-                                readonly
+                                :model-value="client.client_code"
+                                disabled
                             />
-                            <InputError :message="form.errors.client_code" />
                         </div>
                         <div class="grid gap-2">
                             <Label for="client_name">Client name</Label>

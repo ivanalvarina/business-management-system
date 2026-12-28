@@ -29,11 +29,7 @@ class UpdateClientRequest extends FormRequest
      */
     public function rules(): array
     {
-        /** @var Client $client */
-        $client = $this->route('client');
-
         return [
-            'client_code' => ['required', 'string', 'max:50', Rule::unique('clients', 'client_code')->ignore($client)],
             'client_name' => ['required', 'string', 'max:255'],
             'trade_name' => ['nullable', 'string', 'max:255'],
             'tin' => ['nullable', 'string', 'max:255'],

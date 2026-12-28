@@ -6,6 +6,7 @@ use App\Http\Requests\StoreProductServiceRequest;
 use App\Http\Requests\UpdateProductServiceRequest;
 use App\Models\AuditLog;
 use App\Models\ClientPurchaseOrder;
+use App\Models\DocumentSequence;
 use App\Models\InventoryMovement;
 use App\Models\ProductImage;
 use App\Models\ProductService;
@@ -83,7 +84,12 @@ class ProductServiceController extends Controller
 
         try {
             $productService = DB::transaction(function () use ($request, &$storedPaths): ProductService {
-                $productService = ProductService::create($this->productServiceAttributes($request->validated()));
+                $productService = ProductService::create([
+                    ...$this->productServiceAttributes($request->validated()),
+                    'code' => DocumentSequence::nextMasterCode(
+                        $request->validated('type') === ProductService::TYPE_PRODUCT ? 'product' : 'service',
+                    ),
+                ]);
                 $storedPaths = $this->storeImages($productService, $request->file('images', []), $request->integer('primary_new_image_index'));
 
                 return $productService;
@@ -320,8 +326,8 @@ class ProductServiceController extends Controller
     {
         $type = $validated['type'];
 
+        // code is set once on create (see store) and never changed, because it is printed on documents.
         return [
-            'code' => $validated['code'],
             'type' => $type,
             'name' => $validated['name'],
             'description' => $validated['description'] ?? null,

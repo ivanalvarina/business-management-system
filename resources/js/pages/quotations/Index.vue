@@ -75,7 +75,7 @@ const statusDot = (value: string) => {
         return 'bg-emerald-500';
     }
 
-    if (['for_approval', 'sent'].includes(value)) {
+    if (value === 'for_approval') {
         return 'bg-blue-500';
     }
 

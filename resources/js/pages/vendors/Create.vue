@@ -60,7 +60,6 @@ const blankContact = (isPrimary = false): ContactForm => ({
 });
 
 const form = useForm({
-    vendor_code: '',
     vendor_name: '',
     trade_name: '',
     tin: '',
@@ -129,9 +128,9 @@ const submit = () => {
                             <Label for="vendor_code">Vendor code</Label>
                             <Input
                                 id="vendor_code"
-                                v-model="form.vendor_code"
+                                model-value="Assigned automatically when saved"
+                                disabled
                             />
-                            <InputError :message="form.errors.vendor_code" />
                         </div>
                         <div class="grid gap-2">
                             <Label for="vendor_name">Vendor name</Label>

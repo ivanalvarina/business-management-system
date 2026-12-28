@@ -117,11 +117,7 @@ const statusLabel = (value: string) =>
         .replace(/\b\w/g, (letter) => letter.toUpperCase());
 
 const statusTone = (value: string) => {
-    if (value === 'confirmed') {
-        return 'success';
-    }
-
-    if (['in_review', 'processing'].includes(value)) {
+    if (value === 'processing') {
         return 'info';
     }
 

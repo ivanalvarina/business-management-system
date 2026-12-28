@@ -5,9 +5,11 @@ namespace App\Models;
 use App\Models\Concerns\HasApprovals;
 use Database\Factories\QuotationFactory;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Support\Carbon;
@@ -44,11 +46,8 @@ class Quotation extends Model
 
     public const STATUS_REJECTED = 'rejected';
 
-    public const STATUS_SENT = 'sent';
-
+    /** The client ordered it: a Client PO that is not cancelled links this quotation. */
     public const STATUS_ACCEPTED = 'accepted';
-
-    public const STATUS_DECLINED = 'declined';
 
     public const STATUS_CANCELLED = 'cancelled';
 
@@ -98,6 +97,14 @@ class Quotation extends Model
     }
 
     /**
+     * @return BelongsToMany<ClientPurchaseOrder, $this>
+     */
+    public function clientPurchaseOrders(): BelongsToMany
+    {
+        return $this->belongsToMany(ClientPurchaseOrder::class)->withTimestamps();
+    }
+
+    /**
      * @return MorphMany<Document, $this>
      */
     public function documents(): MorphMany
@@ -124,8 +131,8 @@ class Quotation extends Model
             self::STATUS_DRAFT => [self::STATUS_FOR_APPROVAL, self::STATUS_CANCELLED],
             self::STATUS_FOR_APPROVAL => [self::STATUS_APPROVED, self::STATUS_REJECTED, self::STATUS_CANCELLED],
             self::STATUS_REJECTED => [self::STATUS_DRAFT, self::STATUS_CANCELLED],
-            self::STATUS_APPROVED => [self::STATUS_SENT, self::STATUS_CANCELLED],
-            self::STATUS_SENT => [self::STATUS_ACCEPTED, self::STATUS_DECLINED, self::STATUS_CANCELLED],
+            // approved <-> accepted is set by syncAcceptance() when a Client PO links or releases it.
+            self::STATUS_APPROVED => [self::STATUS_CANCELLED],
         ];
     }
 
@@ -139,11 +146,38 @@ class Quotation extends Model
             self::STATUS_FOR_APPROVAL,
             self::STATUS_APPROVED,
             self::STATUS_REJECTED,
-            self::STATUS_SENT,
             self::STATUS_ACCEPTED,
-            self::STATUS_DECLINED,
             self::STATUS_CANCELLED,
         ];
+    }
+
+    /**
+     * Sets each quotation to accepted while a Client PO that is not cancelled links it,
+     * and back to approved when none does. Returns the quotations whose status changed.
+     *
+     * @param  iterable<int>  $quotationIds
+     * @return Collection<int, Quotation>
+     */
+    public static function syncAcceptance(iterable $quotationIds): Collection
+    {
+        return self::query()
+            ->whereIn('id', collect($quotationIds)->unique()->values())
+            ->whereIn('status', [self::STATUS_APPROVED, self::STATUS_ACCEPTED])
+            ->withExists(['clientPurchaseOrders as has_open_client_po' => fn ($query) => $query
+                ->where('client_purchase_orders.status', '!=', ClientPurchaseOrder::STATUS_CANCELLED)])
+            ->get()
+            ->filter(function (Quotation $quotation): bool {
+                $status = $quotation->has_open_client_po ? self::STATUS_ACCEPTED : self::STATUS_APPROVED;
+
+                if ($quotation->status === $status) {
+                    return false;
+                }
+
+                $quotation->update(['status' => $status]);
+
+                return true;
+            })
+            ->values();
     }
 
     /**

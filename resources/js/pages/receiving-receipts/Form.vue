@@ -81,6 +81,7 @@ watch(
         }
 
         // Lines come only from the PO, filled with what is still left to receive.
+        expandedLines.value.clear();
         form.items = (selectedPurchaseOrder.value?.items ?? [])
             .filter((item) => Number(item.remaining) > 0)
             .map((item) => ({
@@ -97,7 +98,23 @@ const poItemFor = (line: Line) =>
     );
 
 // Remove a line when that item did not arrive in this delivery.
-const removeLine = (index: number) => form.items.splice(index, 1);
+// Long PO item text shows 2 lines until "Show more" is clicked. Keyed by line position.
+const expandedLines = ref(new Set<number>());
+
+const removeLine = (index: number) => {
+    form.items.splice(index, 1);
+    expandedLines.value.clear();
+};
+
+const poItemText = (line: Line) =>
+    poItemFor(line)?.description ?? line.description;
+const isLongText = (text: string) =>
+    text.length > 80 || text.split('\n').length > 2;
+const toggleLine = (index: number) => {
+    if (!expandedLines.value.delete(index)) {
+        expandedLines.value.add(index);
+    }
+};
 
 const MAX_ATTACHMENTS = 2;
 const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
@@ -280,12 +297,30 @@ const submit = () => {
                                 class="align-top"
                             >
                                 <td class="w-64 px-3 py-3">
-                                    <p class="pt-2 font-medium">
-                                        {{
-                                            poItemFor(line)?.description ??
-                                            line.description
-                                        }}
+                                    <p
+                                        class="pt-2 font-medium whitespace-pre-line"
+                                        :class="{
+                                            'line-clamp-2':
+                                                !expandedLines.has(indexLine),
+                                        }"
+                                    >
+                                        {{ poItemText(line) }}
                                     </p>
+                                    <button
+                                        v-if="isLongText(poItemText(line))"
+                                        type="button"
+                                        class="text-xs font-medium text-primary underline-offset-2 hover:underline"
+                                        :aria-expanded="
+                                            expandedLines.has(indexLine)
+                                        "
+                                        @click="toggleLine(indexLine)"
+                                    >
+                                        {{
+                                            expandedLines.has(indexLine)
+                                                ? 'Show less'
+                                                : 'Show more'
+                                        }}
+                                    </button>
                                     <p
                                         v-if="poItemFor(line)"
                                         class="text-xs text-muted-foreground"

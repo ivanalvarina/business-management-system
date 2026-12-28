@@ -55,7 +55,9 @@ test('authorized users can create vendors for multiple companies with contacts a
         ])
         ->assertRedirect();
 
-    $vendor = Vendor::where('vendor_code', 'VEN-001')->firstOrFail();
+    $vendor = Vendor::where('vendor_name', 'Acme Supplier')->firstOrFail();
+
+    expect($vendor->vendor_code)->toBe('VEN-000001');
 
     expect($vendor->companies()->pluck('companies.id')->sort()->values()->all())
         ->toBe([$firstCompany->id, $secondCompany->id])
@@ -64,21 +66,23 @@ test('authorized users can create vendors for multiple companies with contacts a
         ->and($vendor->contactPeople()->where('is_primary', true)->first()?->name)->toBe('Jane Supplier');
 });
 
-test('vendor code category and company relationships must be valid and unique', function () {
+test('vendor codes are automatic and skip taken codes; category and company links must be valid', function () {
     $admin = userWithPermissions(['vendors.create', 'companies.access-all']);
     $company = Company::factory()->create();
     $category = VendorCategory::factory()->create();
-    Vendor::factory()->create(['vendor_code' => 'VEN-001']);
+    Vendor::factory()->create(['vendor_code' => 'VEN-000001']);
 
     $this->actingAs($admin)
         ->post(route('vendors.store'), [
-            'vendor_code' => 'VEN-001',
-            'vendor_name' => 'Duplicate Vendor',
+            'vendor_code' => 'TYPED',
+            'vendor_name' => 'Second Vendor',
             'vendor_category_id' => $category->id,
             'status' => Vendor::STATUS_ACTIVE,
             'company_ids' => [$company->id],
         ])
-        ->assertSessionHasErrors('vendor_code');
+        ->assertSessionHasNoErrors();
+
+    expect(Vendor::where('vendor_name', 'Second Vendor')->firstOrFail()->vendor_code)->toBe('VEN-000002');
 
     $this->actingAs($admin)
         ->post(route('vendors.store'), [
@@ -208,7 +212,7 @@ test('vendor assignment cannot include unauthorized companies', function () {
         ])
         ->assertSessionHasErrors('company_ids');
 
-    expect(Vendor::where('vendor_code', 'VEN-004')->exists())->toBeFalse();
+    expect(Vendor::where('vendor_name', 'Unauthorized Company Vendor')->exists())->toBeFalse();
 });
 
 test('authorized users can update and deactivate vendors', function () {
@@ -240,7 +244,7 @@ test('authorized users can update and deactivate vendors', function () {
         ])
         ->assertRedirect(route('vendors.show', $vendor));
 
-    expect($vendor->fresh()->vendor_code)->toBe('NEW')
+    expect($vendor->fresh()->vendor_code)->toBe('OLD')
         ->and($vendor->contactPeople()->where('is_primary', true)->first()?->name)->toBe('Updated Contact');
 
     $this->actingAs($user)

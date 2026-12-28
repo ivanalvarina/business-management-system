@@ -16,7 +16,6 @@ use Illuminate\Support\Carbon;
  * @property int $id
  * @property int $company_id
  * @property int $client_id
- * @property int|null $quotation_id
  * @property string $client_po_no
  * @property Carbon $po_date
  * @property string $currency
@@ -30,14 +29,10 @@ use Illuminate\Support\Carbon;
  * @property Carbon|null $created_at
  * @property Carbon|null $updated_at
  */
-#[Fillable(['company_id', 'client_id', 'quotation_id', 'client_po_no', 'po_date', 'currency', 'amount', 'status', 'received_by', 'received_at', 'fulfilled_at', 'cancelled_at', 'notes'])]
+#[Fillable(['company_id', 'client_id', 'client_po_no', 'po_date', 'currency', 'amount', 'status', 'received_by', 'received_at', 'fulfilled_at', 'cancelled_at', 'notes'])]
 class ClientPurchaseOrder extends Model
 {
     public const STATUS_RECEIVED = 'received';
-
-    public const STATUS_IN_REVIEW = 'in_review';
-
-    public const STATUS_CONFIRMED = 'confirmed';
 
     public const STATUS_PROCESSING = 'processing';
 
@@ -64,14 +59,6 @@ class ClientPurchaseOrder extends Model
     public function client(): BelongsTo
     {
         return $this->belongsTo(Client::class);
-    }
-
-    /**
-     * @return BelongsTo<Quotation, $this>
-     */
-    public function quotation(): BelongsTo
-    {
-        return $this->belongsTo(Quotation::class);
     }
 
     /**
@@ -130,9 +117,7 @@ class ClientPurchaseOrder extends Model
     public static function transitions(): array
     {
         return [
-            self::STATUS_RECEIVED => [self::STATUS_IN_REVIEW, self::STATUS_PROCESSING, self::STATUS_CANCELLED],
-            self::STATUS_IN_REVIEW => [self::STATUS_CONFIRMED, self::STATUS_PROCESSING, self::STATUS_CANCELLED],
-            self::STATUS_CONFIRMED => [self::STATUS_PROCESSING, self::STATUS_CANCELLED],
+            self::STATUS_RECEIVED => [self::STATUS_PROCESSING, self::STATUS_CANCELLED],
             self::STATUS_PROCESSING => [self::STATUS_FULFILLED, self::STATUS_CANCELLED],
             self::STATUS_FULFILLED => [self::STATUS_COMPLETED],
         ];
@@ -145,8 +130,6 @@ class ClientPurchaseOrder extends Model
     {
         return [
             self::STATUS_RECEIVED,
-            self::STATUS_IN_REVIEW,
-            self::STATUS_CONFIRMED,
             self::STATUS_PROCESSING,
             self::STATUS_FULFILLED,
             self::STATUS_COMPLETED,

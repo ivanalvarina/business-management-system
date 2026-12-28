@@ -25,7 +25,6 @@ class StoreCompanyRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'company_code' => ['required', 'string', 'max:50', Rule::unique('companies', 'company_code')],
             'company_name' => ['required', 'string', 'max:255'],
             'trade_name' => ['nullable', 'string', 'max:255'],
             'tin' => ['nullable', 'string', 'max:50'],

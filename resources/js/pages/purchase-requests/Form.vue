@@ -455,9 +455,13 @@ const submit = () => {
                                     />
                                 </td>
                                 <td class="min-w-64 px-3 py-3">
-                                    <Input
+                                    <!-- About 3 lines until clicked; grows while editing. -->
+                                    <textarea
                                         v-model="line.description"
+                                        rows="1"
+                                        :aria-label="`Item ${lineIndex + 1} description`"
                                         placeholder="Item description, e.g. Dell Latitude 5450 laptop"
+                                        class="field-sizing-content max-h-16 min-h-9 w-full resize-y overflow-y-auto rounded-md border border-input bg-background px-3 py-2 text-sm focus:max-h-80"
                                     />
                                     <InputError
                                         :message="

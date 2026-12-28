@@ -93,6 +93,7 @@ return [
         'documents.download',
         'documents.delete',
         'reports.view',
+        'reports.financial',
         'users.view',
         'users.create',
         'users.edit',

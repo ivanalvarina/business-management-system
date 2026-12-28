@@ -59,7 +59,6 @@ defineOptions({
 });
 
 const form = useForm({
-    company_code: props.company.company_code,
     company_name: props.company.company_name,
     trade_name: props.company.trade_name ?? '',
     tin: props.company.tin ?? '',
@@ -119,9 +118,9 @@ const submit = () => {
                             <Label for="company_code">Company code</Label>
                             <Input
                                 id="company_code"
-                                v-model="form.company_code"
+                                :model-value="company.company_code"
+                                disabled
                             />
-                            <InputError :message="form.errors.company_code" />
                         </div>
                         <div class="grid gap-2">
                             <Label for="company_name">Company name</Label>

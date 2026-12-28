@@ -45,7 +45,6 @@ class StoreClientPurchaseOrderRequest extends FormRequest
             'po_date' => ['required', 'date'],
             'currency' => ['required', 'string', 'size:3'],
             'amount' => ['nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:9999999999999.99'],
-            'status' => ['required', Rule::in(ClientPurchaseOrder::statuses())],
             'received_at' => ['nullable', 'date'],
             'notes' => ['nullable', 'string'],
             'items' => ['required', 'array', 'min:1'],
@@ -151,7 +150,7 @@ class StoreClientPurchaseOrderRequest extends FormRequest
             }
 
             if ($quotation->status !== Quotation::STATUS_APPROVED) {
-                $validator->errors()->add('quotation_ids', __('Only approved quotations can be linked to client purchase orders.'));
+                $validator->errors()->add('quotation_ids', __('Only approved quotations that are not on another client purchase order can be linked.'));
             }
 
             if ((int) $quotation->company_id !== $this->integer('company_id') || (int) $quotation->client_id !== $this->integer('client_id')) {
@@ -187,13 +186,22 @@ class StoreClientPurchaseOrderRequest extends FormRequest
                 continue;
             }
 
-            $isActive = ProductService::query()
+            $productService = ProductService::query()
                 ->whereKey($productServiceId)
                 ->where('status', ProductService::STATUS_ACTIVE)
-                ->exists();
+                ->first(['id', 'type']);
 
-            if (! $isActive) {
+            if ($productService === null) {
                 $validator->errors()->add("items.{$index}.product_service_id", __('The selected product or service is not active.'));
+
+                continue;
+            }
+
+            $quantity = (float) ($item['quantity'] ?? 0);
+
+            // Stock is counted in whole units, so a product line cannot be 0.5; services can.
+            if ($productService->type === ProductService::TYPE_PRODUCT && floor($quantity) !== $quantity) {
+                $validator->errors()->add("items.{$index}.quantity", __('Products are counted in whole units. Use a whole number.'));
             }
         }
     }

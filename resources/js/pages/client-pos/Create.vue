@@ -60,7 +60,6 @@ defineProps<{
     clients: ClientOption[];
     quotations: QuotationOption[];
     productServices: ProductServiceOption[];
-    statuses: string[];
 }>();
 
 defineOptions({
@@ -88,7 +87,6 @@ defineOptions({
             :clients="clients"
             :quotations="quotations"
             :product-services="productServices"
-            :statuses="statuses"
         />
     </div>
 </template>

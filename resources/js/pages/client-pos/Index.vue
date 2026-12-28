@@ -80,14 +80,6 @@ const statusLabel = (value: string) =>
         .replace(/\b\w/g, (letter) => letter.toUpperCase());
 
 const statusDot = (value: string) => {
-    if (value === 'confirmed') {
-        return 'bg-emerald-500';
-    }
-
-    if (value === 'in_review') {
-        return 'bg-blue-500';
-    }
-
     return value === 'cancelled' ? 'bg-amber-500' : 'bg-muted-foreground/40';
 };
 
