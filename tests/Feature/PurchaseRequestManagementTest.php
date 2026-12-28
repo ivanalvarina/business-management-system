@@ -21,6 +21,7 @@ function purchaseRequestPayload(Company $company, ?Vendor $vendor = null, ?Produ
     return [
         'company_id' => $company->id,
         'vendor_id' => $vendor?->id,
+        'vendor_name' => $vendor === null ? 'Walk-in Supplier' : null,
         'request_type' => PurchaseRequest::TYPE_CLIENT,
         'request_date' => '2026-09-29',
         'date_required' => '2026-10-05',
@@ -34,7 +35,7 @@ function purchaseRequestPayload(Company $company, ?Vendor $vendor = null, ?Produ
             [
                 'product_service_id' => $product?->id,
                 'description' => 'UPS unit',
-                'quantity' => '2.0000',
+                'quantity' => '2.00',
                 'unit' => 'Unit',
                 'unit_price' => '100.00',
                 'tax' => '12.00',
@@ -103,28 +104,69 @@ test('internal purchase requests need a department and purpose instead of a clie
     ]);
 });
 
-test('a vendor that is not in the vendor list can be typed by hand', function () {
+test('a typed vendor is added to the vendor list with an automatic code and reused by name', function () {
     $user = userWithPermissions(['purchase-requests.create', 'purchase-requests.view']);
+    [$company] = purchaseRequestCompanyVendor($user);
+
+    $this->actingAs($user)
+        ->post(route('purchase-requests.store'), [...purchaseRequestPayload($company), 'vendor_name' => '  Octagon Computer Store '])
+        ->assertRedirect();
+
+    $purchaseRequest = PurchaseRequest::with('vendor.companies')->firstOrFail();
+
+    expect($purchaseRequest->vendor_name)->toBeNull()
+        ->and($purchaseRequest->vendor->vendor_name)->toBe('Octagon Computer Store')
+        ->and($purchaseRequest->vendor->vendor_code)->toBe('VEN-000001')
+        ->and($purchaseRequest->vendor->status)->toBe(Vendor::STATUS_ACTIVE)
+        ->and($purchaseRequest->vendor->companies->pluck('id')->all())->toBe([$company->id]);
+
+    $this->actingAs($user)
+        ->post(route('purchase-requests.store'), [...purchaseRequestPayload($company), 'vendor_name' => 'octagon computer store'])
+        ->assertRedirect();
+
+    expect(PurchaseRequest::latest('id')->firstOrFail()->vendor_id)->toBe($purchaseRequest->vendor_id)
+        ->and(Vendor::query()->named('Octagon Computer Store')->count())->toBe(1);
+});
+
+test('purchase requests need a vendor, and a typed name cannot revive an inactive vendor', function () {
+    $user = userWithPermissions('purchase-requests.create');
     [$company, $vendor] = purchaseRequestCompanyVendor($user);
+    $vendor->update(['status' => Vendor::STATUS_INACTIVE]);
 
     $this->actingAs($user)
-        ->post(route('purchase-requests.store'), [...purchaseRequestPayload($company), 'vendor_name' => 'Octagon Computer Store'])
-        ->assertRedirect();
-
-    $purchaseRequest = PurchaseRequest::firstOrFail();
-
-    expect($purchaseRequest->vendor_id)->toBeNull()
-        ->and($purchaseRequest->vendor_name)->toBe('Octagon Computer Store');
+        ->post(route('purchase-requests.store'), [...purchaseRequestPayload($company), 'vendor_name' => ''])
+        ->assertSessionHasErrors(['vendor_id' => 'Select a vendor or type a new vendor name.']);
 
     $this->actingAs($user)
-        ->get(route('purchase-requests.show', $purchaseRequest))
-        ->assertInertia(fn ($page) => $page->where('purchaseRequest.vendor.vendor_name', 'Octagon Computer Store'));
+        ->post(route('purchase-requests.store'), [...purchaseRequestPayload($company), 'vendor_name' => $vendor->vendor_name])
+        ->assertSessionHasErrors('vendor_name');
+
+    expect(PurchaseRequest::count())->toBe(0);
+});
+
+test('purchase request quantities allow at most 2 decimals', function () {
+    $user = userWithPermissions('purchase-requests.create');
+    [$company, $vendor] = purchaseRequestCompanyVendor($user);
+    $payload = purchaseRequestPayload($company, $vendor);
+    $payload['items'][0]['quantity'] = '1.255';
 
     $this->actingAs($user)
-        ->post(route('purchase-requests.store'), [...purchaseRequestPayload($company, $vendor), 'vendor_name' => 'Ignored'])
-        ->assertRedirect();
+        ->post(route('purchase-requests.store'), $payload)
+        ->assertSessionHasErrors('items.0.quantity');
+});
 
-    expect(PurchaseRequest::latest('id')->firstOrFail()->vendor_name)->toBeNull();
+test('purchase request validation messages use readable field names', function () {
+    $user = userWithPermissions('purchase-requests.create');
+    [$company] = purchaseRequestCompanyVendor($user);
+    $payload = purchaseRequestPayload($company);
+    $payload['items'][] = [...$payload['items'][0], 'unit' => ''];
+
+    $this->actingAs($user)
+        ->post(route('purchase-requests.store'), [...$payload, 'request_date' => ''])
+        ->assertSessionHasErrors([
+            'request_date' => 'The request date field is required.',
+            'items.1.unit' => 'The item #2 unit field is required.',
+        ]);
 });
 
 test('client purchase requests need a client or project', function () {

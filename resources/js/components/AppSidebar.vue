@@ -53,7 +53,7 @@ import { index as reportsIndex } from '@/routes/reports';
 import { index as thirteenthMonthsIndex } from '@/routes/thirteenth-months';
 import { index as vendorsIndex } from '@/routes/vendors';
 import { index as workBoardsIndex } from '@/routes/work-boards';
-import type { NavSection } from '@/types';
+import type { NavItem, NavSection } from '@/types';
 
 const page = usePage();
 
@@ -72,7 +72,6 @@ const navigationSections = computed<NavSection[]>(() =>
                     title: 'Dashboard',
                     href: dashboard(),
                     icon: LayoutGrid,
-                    permission: 'dashboard.view',
                 },
             ],
         },
@@ -241,7 +240,7 @@ const navigationSections = computed<NavSection[]>(() =>
         .map((section) => ({
             ...section,
             items: section.items.filter(
-                (item) => !item.permission || can(item.permission),
+                (item: NavItem) => !item.permission || can(item.permission),
             ),
         }))
         .filter((section) => section.items.length > 0),

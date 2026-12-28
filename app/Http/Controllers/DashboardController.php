@@ -26,8 +26,6 @@ class DashboardController extends Controller
 {
     public function __invoke(Request $request): Response
     {
-        $request->user()->can('dashboard.view') || abort(403);
-
         $user = $request->user();
         $company = $this->currentCompany($request, $user);
         $monthStart = now()->startOfMonth();

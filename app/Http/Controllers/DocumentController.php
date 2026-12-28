@@ -9,6 +9,7 @@ use App\Models\Company;
 use App\Models\Document;
 use App\Models\PurchaseOrder;
 use App\Models\Quotation;
+use App\Models\ReceivingReceipt;
 use App\Models\User;
 use App\Models\Vendor;
 use App\Support\AuditLogger;
@@ -90,7 +91,7 @@ class DocumentController extends Controller
 
         $document = $this->createDocument($parent, [
             'document_type' => $validated['document_type'],
-            'original_filename' => $this->safeOriginalFilename($file->getClientOriginalName()),
+            'original_filename' => Document::safeFilename($file->getClientOriginalName()),
             'stored_path' => $storedPath,
             'mime_type' => $file->getMimeType() ?: 'application/octet-stream',
             'file_size' => $file->getSize(),
@@ -164,6 +165,7 @@ class DocumentController extends Controller
             $parent instanceof Quotation => $parent->documents()->create($attributes),
             $parent instanceof ClientPurchaseOrder => $parent->documents()->create($attributes),
             $parent instanceof PurchaseOrder => $parent->documents()->create($attributes),
+            $parent instanceof ReceivingReceipt => $parent->documents()->create($attributes),
             default => abort(422, __('Unsupported document parent type.')),
         };
     }
@@ -180,15 +182,8 @@ class DocumentController extends Controller
             'quotation' => Quotation::class,
             'client_purchase_order' => ClientPurchaseOrder::class,
             'purchase_order' => PurchaseOrder::class,
+            'receiving_receipt' => ReceivingReceipt::class,
         ];
-    }
-
-    private function safeOriginalFilename(string $filename): string
-    {
-        $basename = pathinfo($filename, PATHINFO_BASENAME);
-        $clean = trim((string) preg_replace('/[^\w.\- ()]/', '_', $basename));
-
-        return Str::limit($clean === '' ? 'document' : $clean, 255, '');
     }
 
     /**
@@ -294,6 +289,7 @@ class DocumentController extends Controller
             Quotation::class => $this->scopeCompanyRelationship($query, $user, 'quotations.view', 'company'),
             ClientPurchaseOrder::class => $this->scopeCompanyRelationship($query, $user, 'client-pos.view', 'company'),
             PurchaseOrder::class => $this->scopeCompanyRelationship($query, $user, 'purchase-orders.view', 'company'),
+            ReceivingReceipt::class => $this->scopeCompanyRelationship($query, $user, 'receiving-receipts.view', 'company'),
             default => $query->whereRaw('1 = 0'),
         };
     }
@@ -351,6 +347,7 @@ class DocumentController extends Controller
             $parent instanceof Quotation => ['type' => 'quotation', 'label' => $parent->quotation_no],
             $parent instanceof ClientPurchaseOrder => ['type' => 'client_purchase_order', 'label' => $parent->client_po_no],
             $parent instanceof PurchaseOrder => ['type' => 'purchase_order', 'label' => $parent->po_no],
+            $parent instanceof ReceivingReceipt => ['type' => 'receiving_receipt', 'label' => $parent->rr_no],
             default => ['type' => 'unknown', 'label' => 'Unknown'],
         };
     }

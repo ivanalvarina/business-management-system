@@ -15,7 +15,11 @@ type Workflow = {
     document_label: string;
     company_name: string | null;
     is_active: boolean;
-    steps: { name: string; role_name: string | null }[];
+    steps: {
+        name: string;
+        role_name: string | null;
+        approver_name: string | null;
+    }[];
 };
 
 defineProps<{
@@ -94,7 +98,12 @@ const destroy = (workflow: Workflow) => {
                                 >
                                     {{ stepIndex + 1 }}. {{ step.name }}
                                     <span class="text-muted-foreground"
-                                        >({{ step.role_name }})</span
+                                        >({{ step.role_name
+                                        }}{{
+                                            step.approver_name
+                                                ? ` · ${step.approver_name}`
+                                                : ''
+                                        }})</span
                                     >
                                 </li>
                             </ol>

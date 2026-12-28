@@ -15,8 +15,9 @@ use Spatie\Permission\Models\Role;
  * @property int $sequence
  * @property string $name
  * @property int $role_id
+ * @property int|null $approver_id
  */
-#[Fillable(['approval_workflow_id', 'sequence', 'name', 'role_id'])]
+#[Fillable(['approval_workflow_id', 'sequence', 'name', 'role_id', 'approver_id'])]
 class ApprovalWorkflowStep extends Model
 {
     /** @use HasFactory<ApprovalWorkflowStepFactory> */
@@ -36,5 +37,13 @@ class ApprovalWorkflowStep extends Model
     public function role(): BelongsTo
     {
         return $this->belongsTo(Role::class);
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function approver(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'approver_id');
     }
 }

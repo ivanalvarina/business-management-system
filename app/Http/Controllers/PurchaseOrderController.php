@@ -7,7 +7,6 @@ use App\Http\Requests\UpdatePurchaseOrderRequest;
 use App\Models\AuditLog;
 use App\Models\Company;
 use App\Models\DocumentSequence;
-use App\Models\ProductService;
 use App\Models\PurchaseOrder;
 use App\Models\PurchaseOrderItem;
 use App\Models\PurchaseRequest;
@@ -226,11 +225,29 @@ class PurchaseOrderController extends Controller
         return $this->transition($request, $audit, $purchaseOrder, PurchaseOrder::STATUS_SENT, 'sent', __('Purchase order marked as sent.'));
     }
 
+    /**
+     * Closes a purchase order that is only partly received (the rest will not come).
+     * A fully received PO completes by itself through its receiving receipts, so this needs
+     * at least one receipt and a reason, and the reason goes into the audit log.
+     */
     public function complete(Request $request, PurchaseOrder $purchaseOrder, AuditLogger $audit): RedirectResponse
     {
         Gate::authorize('update', $purchaseOrder);
+        $remarks = $request->validate(['remarks' => ['required', 'string', 'max:1000']])['remarks'];
 
-        return $this->transition($request, $audit, $purchaseOrder, PurchaseOrder::STATUS_COMPLETED, 'completed', __('Purchase order completed.'));
+        abort_unless($purchaseOrder->canTransitionTo(PurchaseOrder::STATUS_COMPLETED), 422, __('This status transition is not allowed.'));
+        abort_unless($purchaseOrder->hasReceipts(), 422, __('Record a receiving receipt first. A purchase order is cleared by receiving its items.'));
+
+        $oldStatus = $purchaseOrder->status;
+        $purchaseOrder->update(['status' => PurchaseOrder::STATUS_COMPLETED]);
+        $audit->record('purchase-orders', 'completed', $purchaseOrder, oldValues: ['status' => $oldStatus], newValues: [
+            'status' => PurchaseOrder::STATUS_COMPLETED,
+            'remarks' => $remarks,
+        ], request: $request);
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Purchase order completed.')]);
+
+        return back();
     }
 
     public function cancel(Request $request, PurchaseOrder $purchaseOrder, AuditLogger $audit): RedirectResponse
@@ -349,7 +366,6 @@ class PurchaseOrderController extends Controller
         return [
             'companies' => $this->companyOptions($user),
             'vendors' => $this->vendorOptions($user),
-            'products' => $this->productOptions(),
             'purchaseRequests' => $this->approvedPurchaseRequestOptions($user, $purchaseOrder),
         ];
     }
@@ -425,28 +441,6 @@ class PurchaseOrderController extends Controller
                 'vendor_code' => $vendor->vendor_code,
                 'vendor_name' => $vendor->vendor_name,
                 'company_ids' => $vendor->companies->pluck('id')->map(fn ($id): int => (int) $id)->values()->all(),
-            ])
-            ->all();
-    }
-
-    /**
-     * @return array<int, array<string, mixed>>
-     */
-    private function productOptions(): array
-    {
-        return ProductService::query()
-            ->select(['id', 'code', 'type', 'name', 'description', 'unit', 'default_price'])
-            ->active()
-            ->orderBy('name')
-            ->get()
-            ->map(fn (ProductService $productService): array => [
-                'id' => (int) $productService->id,
-                'code' => $productService->code,
-                'type' => $productService->type,
-                'name' => $productService->name,
-                'description' => $productService->description,
-                'unit' => $productService->unit,
-                'default_price' => $productService->default_price,
             ])
             ->all();
     }
@@ -682,7 +676,7 @@ class PurchaseOrderController extends Controller
             'approve' => $user->can('approve', $purchaseOrder) && $purchaseOrder->canTransitionTo(PurchaseOrder::STATUS_APPROVED),
             'reject' => $user->can('reject', $purchaseOrder) && $purchaseOrder->canTransitionTo(PurchaseOrder::STATUS_REJECTED),
             'send' => $user->can('update', $purchaseOrder) && $purchaseOrder->canTransitionTo(PurchaseOrder::STATUS_SENT),
-            'complete' => $user->can('update', $purchaseOrder) && $purchaseOrder->canTransitionTo(PurchaseOrder::STATUS_COMPLETED),
+            'complete' => $user->can('update', $purchaseOrder) && $purchaseOrder->canTransitionTo(PurchaseOrder::STATUS_COMPLETED) && $purchaseOrder->hasReceipts(),
             'cancel' => $user->can('update', $purchaseOrder) && $purchaseOrder->canTransitionTo(PurchaseOrder::STATUS_CANCELLED) && ! $purchaseOrder->hasReceipts(),
             'print' => $user->can('print', $purchaseOrder),
             'uploadDocuments' => $user->can('documents.upload'),

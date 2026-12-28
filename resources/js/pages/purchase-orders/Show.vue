@@ -141,6 +141,18 @@ const reject = () => {
     }
 };
 
+const completePurchaseOrder = () => {
+    const remarks = askReason('purchase order', 'closing');
+
+    if (remarks !== null) {
+        router.patch(
+            PurchaseOrderController.complete.url(props.purchaseOrder.id),
+            { remarks },
+            { preserveScroll: true },
+        );
+    }
+};
+
 const destroyPurchaseOrder = () => {
     if (window.confirm('Delete this purchase order?')) {
         router.delete(
@@ -232,13 +244,8 @@ const formatMoney = (value: string) => {
                 <Button
                     v-if="can.complete"
                     variant="outline"
-                    @click="
-                        runAction(
-                            PurchaseOrderController.complete.url(
-                                purchaseOrder.id,
-                            ),
-                        )
-                    "
+                    title="Close a partly received PO when the rest will not be delivered"
+                    @click="completePurchaseOrder"
                 >
                     Complete
                 </Button>

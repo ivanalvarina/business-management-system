@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Http\Requests\StoreReceivingReceiptRequest;
 use App\Http\Requests\UpdateReceivingReceiptRequest;
+use App\Models\Document;
 use App\Models\DocumentSequence;
 use App\Models\PurchaseOrder;
 use App\Models\ReceivingReceipt;
@@ -19,6 +20,7 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
+use Throwable;
 
 class ReceivingReceiptController extends Controller
 {
@@ -73,8 +75,37 @@ class ReceivingReceiptController extends Controller
     {
         $validated = $request->validated();
         $purchaseOrder = PurchaseOrder::findOrFail($validated['purchase_order_id']);
+        $storedPaths = [];
 
-        $receivingReceipt = DB::transaction(function () use ($request, $validated, $purchaseOrder, $audit): ReceivingReceipt {
+        try {
+            $receivingReceipt = $this->createReceipt($request, $validated, $purchaseOrder, $audit, $storedPaths);
+        } catch (Throwable $exception) {
+            // Nothing was saved, so do not leave the uploaded files behind.
+            Storage::disk('local')->delete($storedPaths);
+
+            throw $exception;
+        }
+
+        $audit->record('receiving-receipts', 'created', $receivingReceipt, newValues: $receivingReceipt->only($this->auditedAttributes()), request: $request);
+
+        foreach ($receivingReceipt->documents as $document) {
+            $audit->record('documents', 'uploaded', $document, newValues: $document->only(['document_type', 'original_filename', 'mime_type', 'file_size']), request: $request);
+        }
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => __('Receiving receipt recorded.')]);
+
+        return to_route('receiving-receipts.show', $receivingReceipt);
+    }
+
+    /**
+     * Saves the receipt, its lines and its attachments in one transaction.
+     *
+     * @param  array<string, mixed>  $validated
+     * @param  array<int, string>  $storedPaths  filled with each stored file, so the caller can remove them on failure
+     */
+    private function createReceipt(StoreReceivingReceiptRequest $request, array $validated, PurchaseOrder $purchaseOrder, AuditLogger $audit, array &$storedPaths): ReceivingReceipt
+    {
+        return DB::transaction(function () use ($request, $validated, $purchaseOrder, $audit, &$storedPaths): ReceivingReceipt {
             $this->ensureNotOverReceived($purchaseOrder, $validated['items']);
 
             $receivingReceipt = ReceivingReceipt::create([
@@ -94,27 +125,43 @@ class ReceivingReceiptController extends Controller
             $this->syncItems($receivingReceipt, $validated['items']);
             $this->syncPurchaseOrderCompletion($purchaseOrder, $request, $audit);
 
+            foreach ($request->file('attachments', []) as $file) {
+                $storedPaths[] = $storedPath = $file->store('documents', 'local');
+
+                $receivingReceipt->documents()->create([
+                    'document_type' => __('Delivery receipt / invoice'),
+                    'original_filename' => Document::safeFilename($file->getClientOriginalName()),
+                    'stored_path' => $storedPath,
+                    'mime_type' => $file->getMimeType() ?: 'application/octet-stream',
+                    'file_size' => $file->getSize(),
+                    'uploaded_by' => $request->user()->id,
+                ]);
+            }
+
             return $receivingReceipt;
         });
-
-        $audit->record('receiving-receipts', 'created', $receivingReceipt, newValues: $receivingReceipt->only($this->auditedAttributes()), request: $request);
-        Inertia::flash('toast', ['type' => 'success', 'message' => __('Receiving receipt recorded.')]);
-
-        return to_route('receiving-receipts.show', $receivingReceipt);
     }
 
     public function show(Request $request, ReceivingReceipt $receivingReceipt): Response
     {
         Gate::authorize('view', $receivingReceipt);
 
-        $receivingReceipt->load($this->detailRelations());
+        $receivingReceipt->load([...$this->detailRelations(), 'documents.uploader:id,name']);
+        $isOpen = $receivingReceipt->status !== ReceivingReceipt::STATUS_CANCELLED;
 
         return Inertia::render('receiving-receipts/Show', [
-            'receivingReceipt' => $this->payload($receivingReceipt),
+            'receivingReceipt' => [
+                ...$this->payload($receivingReceipt),
+                'documents' => $receivingReceipt->documents->map->toPayload()->values(),
+            ],
             'can' => [
                 'edit' => $request->user()->can('update', $receivingReceipt),
                 'cancel' => $request->user()->can('cancel', $receivingReceipt),
                 'print' => $request->user()->can('print', $receivingReceipt),
+                // A cancelled receipt keeps its proof as it was.
+                'uploadDocuments' => $isOpen && $request->user()->can('documents.upload'),
+                'downloadDocuments' => $request->user()->can('documents.download'),
+                'deleteDocuments' => $isOpen && $request->user()->can('documents.delete'),
             ],
         ]);
     }
@@ -301,24 +348,30 @@ class ReceivingReceiptController extends Controller
                     ->when($editedReceipt !== null, fn (Builder $query) => $query->orWhereKey($editedReceipt->purchase_order_id)))
                 ->latest('po_date')
                 ->get()
-                ->map(fn (PurchaseOrder $purchaseOrder): array => [
-                    'id' => (int) $purchaseOrder->id,
-                    'po_no' => $purchaseOrder->po_no,
-                    'company' => [
-                        'company_code' => $purchaseOrder->company?->company_code,
-                        'company_name' => $purchaseOrder->company?->company_name,
-                    ],
-                    'vendor' => [
-                        'vendor_code' => $purchaseOrder->vendor?->vendor_code,
-                        'vendor_name' => $purchaseOrder->vendor?->vendor_name,
-                    ],
-                    'items' => $purchaseOrder->items->map(fn ($item): array => [
-                        'id' => (int) $item->id,
-                        'description' => $item->description,
-                        'quantity' => $item->quantity,
-                        'unit' => $item->unit,
-                    ])->values(),
-                ])
+                ->map(function (PurchaseOrder $purchaseOrder) use ($editedReceipt): array {
+                    // shortcut: one query per open PO; fine for a team-sized list, batch it if the dropdown gets slow.
+                    $received = $purchaseOrder->receivedQuantities($editedReceipt?->id);
+
+                    return [
+                        'id' => (int) $purchaseOrder->id,
+                        'po_no' => $purchaseOrder->po_no,
+                        'company' => [
+                            'company_code' => $purchaseOrder->company?->company_code,
+                            'company_name' => $purchaseOrder->company?->company_name,
+                        ],
+                        'vendor' => [
+                            'vendor_code' => $purchaseOrder->vendor?->vendor_code,
+                            'vendor_name' => $purchaseOrder->vendor?->vendor_name,
+                        ],
+                        'items' => $purchaseOrder->items->map(fn ($item): array => [
+                            'id' => (int) $item->id,
+                            'description' => $item->description,
+                            'quantity' => $item->quantity,
+                            'remaining' => number_format(max(0, (float) $item->quantity - (float) ($received[$item->id] ?? 0)), 2, '.', ''),
+                            'unit' => $item->unit,
+                        ])->values(),
+                    ];
+                })
                 ->all(),
         ];
     }

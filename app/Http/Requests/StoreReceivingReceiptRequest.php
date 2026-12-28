@@ -23,15 +23,35 @@ class StoreReceivingReceiptRequest extends FormRequest
     {
         return [
             'purchase_order_id' => ['required', 'integer', 'exists:purchase_orders,id'],
-            'invoice_no' => ['nullable', 'string', 'max:255'],
+            'invoice_no' => ['required', 'string', 'max:255'],
             'received_date' => ['required', 'date'],
             'received_by_name' => ['nullable', 'string', 'max:255'],
             'checked_by_name' => ['nullable', 'string', 'max:255'],
             'notes' => ['nullable', 'string'],
             'items' => ['required', 'array', 'min:1'],
-            'items.*.purchase_order_item_id' => ['nullable', 'integer', 'exists:purchase_order_items,id'],
-            'items.*.quantity' => ['required', 'numeric', 'min:0.0001', 'max:999999999.9999'],
+            'items.*.purchase_order_item_id' => ['required', 'integer', 'exists:purchase_order_items,id'],
+            'items.*.quantity' => ['required', 'numeric', 'decimal:0,2', 'min:0.01', 'max:999999999.99'],
             'items.*.description' => ['required', 'string'],
+            // Proof of delivery saved together with the receipt; more can be added later on the receipt page.
+            'attachments' => ['nullable', 'array', 'max:'.StoreDocumentRequest::RECEIVING_RECEIPT_MAX_FILES],
+            'attachments.*' => ['file', 'max:'.StoreDocumentRequest::RECEIVING_RECEIPT_MAX_KILOBYTES, StoreDocumentRequest::ALLOWED_MIMES],
+        ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function attributes(): array
+    {
+        return [
+            'purchase_order_id' => 'purchase order',
+            'invoice_no' => 'invoice / DR number',
+            'received_date' => 'received date',
+            'items.*.purchase_order_item_id' => 'item #:position PO line',
+            'items.*.quantity' => 'item #:position quantity',
+            'items.*.description' => 'item #:position particulars',
+            'attachments' => 'attachments',
+            'attachments.*' => 'attachment #:position',
         ];
     }
 
@@ -44,6 +64,10 @@ class StoreReceivingReceiptRequest extends FormRequest
             function (Validator $validator): void {
                 $this->validatePurchaseOrderAccess($validator);
                 $this->validatePurchaseOrderItems($validator);
+
+                if ($this->hasFile('attachments') && ! $this->user()?->can('documents.upload')) {
+                    $validator->errors()->add('attachments', __('You do not have permission to upload documents.'));
+                }
             },
         ];
     }

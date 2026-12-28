@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { Head, Link, router } from '@inertiajs/vue3';
 import ReceivingReceiptController from '@/actions/App/Http/Controllers/ReceivingReceiptController';
+import DocumentsPanel from '@/components/app/DocumentsPanel.vue';
+import type { DocumentRecord } from '@/components/app/DocumentsPanel.vue';
 import PageHeader from '@/components/app/PageHeader.vue';
 import StatusBadge from '@/components/app/StatusBadge.vue';
 import { Button } from '@/components/ui/button';
@@ -25,11 +27,19 @@ type Receipt = {
     };
     purchase_order: { id: number; po_no: string };
     items: Item[];
+    documents: DocumentRecord[];
 };
 
 const props = defineProps<{
     receivingReceipt: Receipt;
-    can: { edit: boolean; cancel: boolean; print: boolean };
+    can: {
+        edit: boolean;
+        cancel: boolean;
+        print: boolean;
+        uploadDocuments: boolean;
+        downloadDocuments: boolean;
+        deleteDocuments: boolean;
+    };
 }>();
 
 defineOptions({
@@ -150,5 +160,18 @@ const cancelReceipt = () => {
                 </div>
             </CardContent>
         </Card>
+
+        <DocumentsPanel
+            documentable-type="receiving_receipt"
+            :documentable-id="receivingReceipt.id"
+            :documents="receivingReceipt.documents"
+            :can="{
+                upload: can.uploadDocuments,
+                download: can.downloadDocuments,
+                delete: can.deleteDocuments,
+            }"
+            :max-files="2"
+            hint="Proof of delivery, such as the delivery receipt or invoice. Up to 2 files, 5 MB each."
+        />
     </div>
 </template>

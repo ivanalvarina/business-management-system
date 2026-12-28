@@ -14,6 +14,7 @@ use App\Http\Controllers\DocumentController;
 use App\Http\Controllers\EmployeeController;
 use App\Http\Controllers\EodAttachmentController;
 use App\Http\Controllers\EodReportController;
+use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\PayrollBulkPayslipController;
 use App\Http\Controllers\PayrollController;
 use App\Http\Controllers\PayrollExportController;
@@ -68,8 +69,12 @@ Route::middleware(['auth', 'active'])->group(function (): void {
 
 Route::middleware(['auth', 'verified', 'active'])->group(function () {
     Route::get('dashboard', DashboardController::class)
-        ->middleware('can:dashboard.view')
         ->name('dashboard');
+
+    Route::patch('notifications/read-all', [NotificationController::class, 'readAll'])
+        ->name('notifications.read-all');
+    Route::patch('notifications/{notification}/read', [NotificationController::class, 'read'])
+        ->name('notifications.read');
 
     Route::get('reports', [ReportController::class, 'index'])
         ->middleware('can:reports.view')

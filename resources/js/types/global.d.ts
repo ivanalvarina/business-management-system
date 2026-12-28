@@ -1,5 +1,5 @@
 import type { Directive } from 'vue';
-import type { Auth, CompanyContext } from '@/types/auth';
+import type { Auth, CompanyContext, NotificationSummary } from '@/types/auth';
 
 // Extend ImportMeta interface for Vite...
 declare module 'vite/client' {
@@ -20,6 +20,7 @@ declare module '@inertiajs/core' {
             name: string;
             auth: Auth;
             companyContext: CompanyContext;
+            notifications: NotificationSummary | null;
             sidebarOpen: boolean;
             [key: string]: unknown;
         };

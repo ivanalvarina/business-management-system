@@ -26,7 +26,7 @@ class StorePurchaseOrderRequest extends FormRequest
         return [
             'company_id' => ['required', 'integer', 'exists:companies,id'],
             'vendor_id' => ['required', 'integer', 'exists:vendors,id'],
-            'purchase_request_ids' => ['nullable', 'array'],
+            'purchase_request_ids' => ['required', 'array', 'min:1'],
             'purchase_request_ids.*' => ['integer', 'distinct', 'exists:purchase_requests,id'],
             'po_date' => ['required', 'date'],
             'expected_delivery' => ['nullable', 'date', 'after_or_equal:po_date'],
@@ -35,13 +35,39 @@ class StorePurchaseOrderRequest extends FormRequest
             'terms_conditions' => ['nullable', 'string'],
             'items' => ['required', 'array', 'min:1'],
             'items.*.product_service_id' => ['nullable', 'integer', 'exists:product_services,id'],
-            'items.*.purchase_request_item_id' => ['nullable', 'integer', 'exists:purchase_request_items,id'],
+            'items.*.purchase_request_item_id' => ['required', 'integer', 'exists:purchase_request_items,id'],
             'items.*.description' => ['required', 'string'],
-            'items.*.quantity' => ['required', 'numeric', 'min:0.0001', 'max:999999999.9999'],
+            'items.*.quantity' => ['required', 'numeric', 'decimal:0,2', 'min:0.01', 'max:999999999.99'],
             'items.*.unit' => ['required', 'string', 'max:50'],
             'items.*.unit_price' => ['required', 'numeric', 'decimal:0,2', 'min:0', 'max:9999999999999.99'],
             'items.*.discount' => ['nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:9999999999999.99'],
             'items.*.tax' => ['nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:9999999999999.99'],
+        ];
+    }
+
+    /**
+     * Readable field names for validation messages.
+     *
+     * @return array<string, string>
+     */
+    public function attributes(): array
+    {
+        return [
+            'company_id' => 'company',
+            'vendor_id' => 'vendor',
+            'purchase_request_ids' => 'purchase requests',
+            'purchase_request_ids.*' => 'purchase request #:position',
+            'po_date' => 'PO date',
+            'expected_delivery' => 'expected delivery',
+            'terms_conditions' => 'terms & conditions',
+            'items.*.product_service_id' => 'item #:position product',
+            'items.*.purchase_request_item_id' => 'item #:position purchase request line',
+            'items.*.description' => 'item #:position description',
+            'items.*.quantity' => 'item #:position quantity',
+            'items.*.unit' => 'item #:position unit',
+            'items.*.unit_price' => 'item #:position price',
+            'items.*.discount' => 'item #:position discount',
+            'items.*.tax' => 'item #:position VAT/tax',
         ];
     }
 

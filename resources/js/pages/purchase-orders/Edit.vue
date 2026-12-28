@@ -17,16 +17,6 @@ type VendorOption = {
     company_ids: number[];
 };
 
-type ProductOption = {
-    id: number;
-    code: string;
-    type: string;
-    name: string;
-    description: string | null;
-    unit: string;
-    default_price: string;
-};
-
 type PurchaseRequestOption = {
     id: number;
     pr_no: string;
@@ -82,7 +72,6 @@ const props = defineProps<{
     purchaseOrder: PurchaseOrder;
     companies: CompanyOption[];
     vendors: VendorOption[];
-    products: ProductOption[];
     purchaseRequests: PurchaseRequestOption[];
 }>();
 
@@ -110,7 +99,6 @@ defineOptions({
             :purchase-order="props.purchaseOrder"
             :companies="companies"
             :vendors="vendors"
-            :products="products"
             :purchase-requests="purchaseRequests"
         />
     </div>

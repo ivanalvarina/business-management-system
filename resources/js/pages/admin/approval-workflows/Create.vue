@@ -8,6 +8,7 @@ defineProps<{
     documentTypes: { value: string; label: string }[];
     companies: { id: number; company_code: string; company_name: string }[];
     roles: { id: number; name: string }[];
+    approvers: { id: number; name: string; role_ids: number[] }[];
 }>();
 
 defineOptions({
@@ -32,6 +33,7 @@ defineOptions({
             :document-types="documentTypes"
             :companies="companies"
             :roles="roles"
+            :approvers="approvers"
         />
     </div>
 </template>

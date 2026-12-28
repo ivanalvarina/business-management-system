@@ -11,11 +11,16 @@ defineProps<{
         document_type: string;
         company_id: number | null;
         is_active: boolean;
-        steps: { name: string; role_id: number | null }[];
+        steps: {
+            name: string;
+            role_id: number | null;
+            approver_id: number | null;
+        }[];
     };
     documentTypes: { value: string; label: string }[];
     companies: { id: number; company_code: string; company_name: string }[];
     roles: { id: number; name: string }[];
+    approvers: { id: number; name: string; role_ids: number[] }[];
 }>();
 
 defineOptions({
@@ -41,6 +46,7 @@ defineOptions({
             :document-types="documentTypes"
             :companies="companies"
             :roles="roles"
+            :approvers="approvers"
         />
     </div>
 </template>

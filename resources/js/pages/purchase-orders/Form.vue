@@ -1,14 +1,15 @@
 <script setup lang="ts">
 import { Link, useForm } from '@inertiajs/vue3';
-import { Check, Plus, Trash2 } from '@lucide/vue';
+import { Check, Trash2 } from '@lucide/vue';
 import { computed } from 'vue';
 import PurchaseOrderController from '@/actions/App/Http/Controllers/PurchaseOrderController';
-import ItemPicker from '@/components/app/ItemPicker.vue';
 import InputError from '@/components/InputError.vue';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { asNumber, detectVatMode, round2, vatAmount } from '@/lib/vat';
+import type { VatMode } from '@/lib/vat';
 import { index } from '@/routes/purchase-orders';
 
 type CompanyOption = {
@@ -22,16 +23,6 @@ type VendorOption = {
     vendor_code: string;
     vendor_name: string;
     company_ids: number[];
-};
-
-type ProductOption = {
-    id: number;
-    code: string;
-    type: string;
-    name: string;
-    description: string | null;
-    unit: string;
-    default_price: string;
 };
 
 type PurchaseRequestOption = {
@@ -69,7 +60,10 @@ type PurchaseOrderLine = {
     unit_price: string;
     discount: string;
     tax: string;
+    vat_mode: VatMode;
 };
+
+type SavedLine = Omit<PurchaseOrderLine, 'vat_mode'>;
 
 type PurchaseOrderFormData = {
     company_id: number | null;
@@ -85,34 +79,36 @@ type PurchaseOrderFormData = {
 
 type ExistingPurchaseOrder = Omit<
     Partial<PurchaseOrderFormData>,
-    'expected_delivery' | 'notes' | 'terms_conditions'
+    'expected_delivery' | 'notes' | 'terms_conditions' | 'items'
 > & {
     id: number;
     po_no: string;
     expected_delivery?: string | null;
     notes?: string | null;
     terms_conditions?: string | null;
-    items: PurchaseOrderLine[];
+    items: SavedLine[];
 };
 
 const props = defineProps<{
     mode: 'create' | 'edit';
     companies: CompanyOption[];
     vendors: VendorOption[];
-    products: ProductOption[];
     purchaseRequests: PurchaseRequestOption[];
     purchaseOrder?: ExistingPurchaseOrder;
 }>();
 
-const blankLine = (): PurchaseOrderLine => ({
-    product_service_id: null,
-    purchase_request_item_id: null,
-    description: '',
-    quantity: '1',
-    unit: '',
-    unit_price: '0.00',
-    discount: '0.00',
-    tax: '0.00',
+const lineSubtotal = (line: SavedLine) =>
+    round2(asNumber(line.quantity) * asNumber(line.unit_price));
+
+// VAT applies to the line amount after discount.
+const taxableBase = (line: SavedLine) =>
+    lineSubtotal(line) - round2(asNumber(line.discount));
+
+// Quantities are kept to 2 decimals, so lines loaded from a PR or a saved PO show 2.00, not 2.0000.
+const withVatMode = (line: SavedLine): PurchaseOrderLine => ({
+    ...line,
+    quantity: asNumber(line.quantity).toFixed(2),
+    vat_mode: detectVatMode(taxableBase(line), line.tax),
 });
 
 const today = new Date().toISOString().slice(0, 10);
@@ -127,9 +123,8 @@ const form = useForm<PurchaseOrderFormData>({
     currency: props.purchaseOrder?.currency ?? 'PHP',
     notes: props.purchaseOrder?.notes ?? '',
     terms_conditions: props.purchaseOrder?.terms_conditions ?? '',
-    items: props.purchaseOrder?.items?.length
-        ? props.purchaseOrder.items
-        : [blankLine()],
+    // Lines only come from purchase requests, so a new PO starts empty.
+    items: (props.purchaseOrder?.items ?? []).map(withVatMode),
 });
 
 const filteredVendors = computed(() =>
@@ -140,14 +135,27 @@ const filteredVendors = computed(() =>
     ),
 );
 
+const selectedPurchaseRequests = () =>
+    props.purchaseRequests.filter((purchaseRequest) =>
+        form.purchase_request_ids.includes(purchaseRequest.id),
+    );
+
+// Before any PR is picked, show them all; after that, only ones that fit the same PO.
 const approvedPurchaseRequests = computed(() =>
-    props.purchaseRequests.filter(
-        (purchaseRequest) =>
-            (form.company_id === null ||
-                purchaseRequest.company_id === form.company_id) &&
-            (form.vendor_id === null ||
-                purchaseRequest.vendor_id === null ||
-                purchaseRequest.vendor_id === form.vendor_id),
+    form.purchase_request_ids.length === 0
+        ? props.purchaseRequests
+        : props.purchaseRequests.filter(
+              (purchaseRequest) =>
+                  purchaseRequest.company_id === form.company_id &&
+                  (form.vendor_id === null ||
+                      purchaseRequest.vendor_id === null ||
+                      purchaseRequest.vendor_id === form.vendor_id),
+          ),
+);
+
+const vendorFromPurchaseRequest = computed(() =>
+    selectedPurchaseRequests().some(
+        (purchaseRequest) => purchaseRequest.vendor_id !== null,
     ),
 );
 
@@ -157,28 +165,25 @@ const money = (value: number) =>
         maximumFractionDigits: 2,
     });
 
-const asNumber = (value: string | number | null | undefined) => {
-    const number = Number(value ?? 0);
-
-    return Number.isFinite(number) ? number : 0;
-};
-
-const lineSubtotal = (line: PurchaseOrderLine) =>
-    asNumber(line.quantity) * asNumber(line.unit_price);
+const lineTax = (line: PurchaseOrderLine) =>
+    vatAmount(line.vat_mode, taxableBase(line), line.tax);
 
 const lineTotal = (line: PurchaseOrderLine) =>
-    lineSubtotal(line) - asNumber(line.discount) + asNumber(line.tax);
+    taxableBase(line) + lineTax(line);
 
 const subtotal = computed(() =>
     form.items.reduce((total, line) => total + lineSubtotal(line), 0),
 );
 
 const discount = computed(() =>
-    form.items.reduce((total, line) => total + asNumber(line.discount), 0),
+    form.items.reduce(
+        (total, line) => total + round2(asNumber(line.discount)),
+        0,
+    ),
 );
 
 const taxAmount = computed(() =>
-    form.items.reduce((total, line) => total + asNumber(line.tax), 0),
+    form.items.reduce((total, line) => total + lineTax(line), 0),
 );
 
 const totalAmount = computed(
@@ -187,32 +192,7 @@ const totalAmount = computed(
 
 const error = (key: string) => (form.errors as Record<string, string>)[key];
 
-const addLine = () => form.items.push(blankLine());
-
-const removeLine = (index: number) => {
-    form.items.splice(index, 1);
-
-    if (form.items.length === 0) {
-        addLine();
-    }
-};
-
-const selectedProduct = (productId: number | null) =>
-    props.products.find((product) => product.id === Number(productId));
-
-const applyProduct = (line: PurchaseOrderLine) => {
-    const product = selectedProduct(line.product_service_id);
-
-    line.purchase_request_item_id = null;
-
-    if (!product) {
-        return;
-    }
-
-    line.description = product.description || product.name;
-    line.unit = product.unit;
-    line.unit_price = product.default_price;
-};
+const removeLine = (index: number) => form.items.splice(index, 1);
 
 // Shows which PR a copied line came from (display only).
 const prNoForLine = (line: PurchaseOrderLine) => {
@@ -229,19 +209,15 @@ const prNoForLine = (line: PurchaseOrderLine) => {
     );
 };
 
-const selectedPurchaseRequests = () =>
-    props.purchaseRequests.filter((purchaseRequest) =>
-        form.purchase_request_ids.includes(purchaseRequest.id),
-    );
-
 const applyPurchaseRequests = () => {
     let purchaseRequests = selectedPurchaseRequests();
+    // Older POs may still have lines that were added by hand; keep them on edit.
     const manualLines = form.items.filter(
         (line) => line.purchase_request_item_id === null,
     );
 
     if (!purchaseRequests.length) {
-        form.items = manualLines.length ? manualLines : [blankLine()];
+        form.items = manualLines;
         return;
     }
 
@@ -249,8 +225,12 @@ const applyPurchaseRequests = () => {
     form.company_id = firstPurchaseRequest.company_id;
     form.currency = firstPurchaseRequest.currency || form.currency;
 
-    if (firstPurchaseRequest.vendor_id !== null) {
-        form.vendor_id = firstPurchaseRequest.vendor_id;
+    const linkedVendorId = purchaseRequests.find(
+        (purchaseRequest) => purchaseRequest.vendor_id !== null,
+    )?.vendor_id;
+
+    if (linkedVendorId) {
+        form.vendor_id = linkedVendorId;
     }
 
     purchaseRequests = purchaseRequests.filter(
@@ -265,16 +245,18 @@ const applyPurchaseRequests = () => {
     );
 
     const purchaseRequestLines = purchaseRequests.flatMap((purchaseRequest) =>
-        purchaseRequest.items.map((item) => ({
-            product_service_id: item.product_service_id,
-            purchase_request_item_id: item.id,
-            description: item.description,
-            quantity: item.quantity,
-            unit: item.unit,
-            unit_price: item.unit_price,
-            discount: '0.00',
-            tax: item.tax ?? '0.00',
-        })),
+        purchaseRequest.items.map((item) =>
+            withVatMode({
+                product_service_id: item.product_service_id,
+                purchase_request_item_id: item.id,
+                description: item.description,
+                quantity: item.quantity,
+                unit: item.unit,
+                unit_price: item.unit_price,
+                discount: '0.00',
+                tax: item.tax ?? '0.00',
+            }),
+        ),
     );
 
     form.items = [...purchaseRequestLines, ...manualLines];
@@ -299,6 +281,14 @@ const onCompanyChange = () => {
 };
 
 const submit = () => {
+    form.transform((data) => ({
+        ...data,
+        items: data.items.map((line) => ({
+            ...line,
+            tax: lineTax(line).toFixed(2),
+        })),
+    }));
+
     if (props.mode === 'create') {
         form.post(PurchaseOrderController.store.url());
 
@@ -313,89 +303,14 @@ const submit = () => {
 
 <template>
     <form class="flex flex-col gap-4" @submit.prevent="submit">
-        <!-- Details: compact 3-column grid -->
-        <Card class="gap-4 py-4">
-            <CardHeader class="px-4">
-                <CardTitle class="text-base">Details</CardTitle>
-            </CardHeader>
-            <CardContent class="px-4">
-                <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-                    <div class="grid gap-1.5">
-                        <Label for="company_id">Company</Label>
-                        <select
-                            id="company_id"
-                            v-model="form.company_id"
-                            class="h-9 rounded-md border border-input bg-background px-3 text-sm"
-                            @change="onCompanyChange"
-                        >
-                            <option :value="null">Select company</option>
-                            <option
-                                v-for="company in companies"
-                                :key="company.id"
-                                :value="company.id"
-                            >
-                                {{ company.company_name }}
-                            </option>
-                        </select>
-                        <InputError :message="form.errors.company_id" />
-                    </div>
-                    <div class="grid gap-1.5">
-                        <Label for="vendor_id">Vendor</Label>
-                        <select
-                            id="vendor_id"
-                            v-model="form.vendor_id"
-                            class="h-9 rounded-md border border-input bg-background px-3 text-sm"
-                            @change="onCompanyChange"
-                        >
-                            <option :value="null">Select vendor</option>
-                            <option
-                                v-for="vendor in filteredVendors"
-                                :key="vendor.id"
-                                :value="vendor.id"
-                            >
-                                {{ vendor.vendor_name }}
-                            </option>
-                        </select>
-                        <InputError :message="form.errors.vendor_id" />
-                    </div>
-                    <div class="grid gap-1.5">
-                        <Label for="currency">Currency</Label>
-                        <Input
-                            id="currency"
-                            v-model="form.currency"
-                            maxlength="3"
-                        />
-                        <InputError :message="form.errors.currency" />
-                    </div>
-                    <div class="grid gap-1.5">
-                        <Label for="po_date">PO date</Label>
-                        <Input
-                            id="po_date"
-                            v-model="form.po_date"
-                            type="date"
-                        />
-                        <InputError :message="form.errors.po_date" />
-                    </div>
-                    <div class="grid gap-1.5">
-                        <Label for="expected_delivery">Expected delivery</Label>
-                        <Input
-                            id="expected_delivery"
-                            v-model="form.expected_delivery"
-                            type="date"
-                        />
-                        <InputError :message="form.errors.expected_delivery" />
-                    </div>
-                </div>
-            </CardContent>
-        </Card>
-
         <!-- Linked purchase requests: whole card is the checkbox -->
         <Card class="gap-4 py-4">
             <CardHeader
                 class="flex flex-row items-center justify-between gap-3 px-4"
             >
                 <CardTitle class="text-base">
-                    Link approved purchase requests
+                    Approved purchase requests
+                    <span class="text-destructive">*</span>
                 </CardTitle>
                 <span class="text-sm text-muted-foreground">
                     {{
@@ -446,15 +361,111 @@ const submit = () => {
                         v-if="approvedPurchaseRequests.length === 0"
                         class="text-sm text-muted-foreground sm:col-span-2 lg:col-span-3"
                     >
-                        No approved purchase requests match the selected
-                        company/vendor.
+                        No approved purchase requests are waiting for a purchase
+                        order. Create and approve a purchase request first.
                     </p>
                 </div>
                 <p class="text-xs text-muted-foreground">
-                    Only approved PRs are available. Selecting PRs copies all PR
-                    lines into this PO.
+                    Pick one or more approved PRs. Their company, vendor and
+                    lines are copied into this PO.
                 </p>
                 <InputError :message="form.errors.purchase_request_ids" />
+            </CardContent>
+        </Card>
+
+        <!-- Details: compact 3-column grid -->
+        <Card class="gap-4 py-4">
+            <CardHeader class="px-4">
+                <CardTitle class="text-base">Details</CardTitle>
+            </CardHeader>
+            <CardContent class="px-4">
+                <div class="grid items-start gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                    <div class="grid gap-1.5">
+                        <Label for="company_id"
+                            >Company
+                            <span class="text-destructive">*</span></Label
+                        >
+                        <select
+                            id="company_id"
+                            v-model="form.company_id"
+                            :disabled="form.purchase_request_ids.length > 0"
+                            class="h-9 rounded-md border border-input bg-background px-3 text-sm disabled:opacity-70"
+                            @change="onCompanyChange"
+                        >
+                            <option :value="null">Select company</option>
+                            <option
+                                v-for="company in companies"
+                                :key="company.id"
+                                :value="company.id"
+                            >
+                                {{ company.company_name }}
+                            </option>
+                        </select>
+                        <InputError :message="form.errors.company_id" />
+                    </div>
+                    <div class="grid gap-1.5">
+                        <Label for="vendor_id"
+                            >Vendor
+                            <span class="text-destructive">*</span></Label
+                        >
+                        <select
+                            id="vendor_id"
+                            v-model="form.vendor_id"
+                            :disabled="vendorFromPurchaseRequest"
+                            class="h-9 rounded-md border border-input bg-background px-3 text-sm disabled:opacity-70"
+                            @change="onCompanyChange"
+                        >
+                            <option :value="null">Select vendor</option>
+                            <option
+                                v-for="vendor in filteredVendors"
+                                :key="vendor.id"
+                                :value="vendor.id"
+                            >
+                                {{ vendor.vendor_name }}
+                            </option>
+                        </select>
+                        <p
+                            v-if="vendorFromPurchaseRequest"
+                            class="text-xs text-muted-foreground"
+                        >
+                            Taken from the purchase request.
+                        </p>
+                        <InputError :message="form.errors.vendor_id" />
+                    </div>
+                    <div class="grid gap-1.5">
+                        <Label for="currency"
+                            >Currency
+                            <span class="text-destructive">*</span></Label
+                        >
+                        <Input
+                            id="currency"
+                            v-model="form.currency"
+                            maxlength="3"
+                        />
+                        <InputError :message="form.errors.currency" />
+                    </div>
+                    <div class="grid gap-1.5">
+                        <Label for="po_date"
+                            >PO date
+                            <span class="text-destructive">*</span></Label
+                        >
+                        <Input
+                            id="po_date"
+                            v-model="form.po_date"
+                            type="date"
+                        />
+                        <InputError :message="form.errors.po_date" />
+                    </div>
+                    <div class="grid gap-1.5">
+                        <Label for="expected_delivery">Expected delivery</Label>
+                        <Input
+                            id="expected_delivery"
+                            v-model="form.expected_delivery"
+                            type="date"
+                        />
+                        <InputError :message="form.errors.expected_delivery" />
+                    </div>
+                </div>
             </CardContent>
         </Card>
 
@@ -464,15 +475,9 @@ const submit = () => {
                 class="flex flex-row items-center justify-between gap-3 px-4"
             >
                 <CardTitle class="text-base">Line items</CardTitle>
-                <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    @click="addLine"
-                >
-                    <Plus />
-                    Add line
-                </Button>
+                <span class="text-xs text-muted-foreground">
+                    Lines come from the selected purchase requests.
+                </span>
             </CardHeader>
             <CardContent class="space-y-4 px-4">
                 <div class="overflow-x-auto rounded-lg border">
@@ -481,16 +486,20 @@ const submit = () => {
                             class="bg-muted/50 text-left text-xs text-muted-foreground"
                         >
                             <tr>
-                                <th class="px-2 py-2 font-medium">Item</th>
+                                <th class="px-2 py-2 font-medium">PR</th>
                                 <th class="px-2 py-2 font-medium">
                                     Description
+                                    <span class="text-destructive">*</span>
                                 </th>
                                 <th class="px-2 py-2 text-right font-medium">
-                                    Qty
+                                    Qty <span class="text-destructive">*</span>
                                 </th>
-                                <th class="px-2 py-2 font-medium">Unit</th>
+                                <th class="px-2 py-2 font-medium">
+                                    Unit <span class="text-destructive">*</span>
+                                </th>
                                 <th class="px-2 py-2 text-right font-medium">
                                     Unit price
+                                    <span class="text-destructive">*</span>
                                 </th>
                                 <th class="px-2 py-2 text-right font-medium">
                                     Discount
@@ -505,22 +514,24 @@ const submit = () => {
                             </tr>
                         </thead>
                         <tbody class="divide-y">
+                            <tr v-if="form.items.length === 0">
+                                <td
+                                    colspan="9"
+                                    class="px-2 py-6 text-center text-muted-foreground"
+                                >
+                                    Select an approved purchase request above to
+                                    load its lines.
+                                </td>
+                            </tr>
                             <tr
                                 v-for="(line, lineIndex) in form.items"
                                 :key="lineIndex"
                                 class="align-top"
                             >
-                                <td class="w-44 px-2 py-2">
-                                    <ItemPicker
-                                        v-model="line.product_service_id"
-                                        v-model:description="line.description"
-                                        :products="products"
-                                        compact
-                                        @change="applyProduct(line)"
-                                    />
+                                <td class="w-36 px-2 py-2">
                                     <span
                                         v-if="prNoForLine(line)"
-                                        class="mt-1 inline-block rounded-full bg-blue-500/10 px-2 py-0.5 text-[11px] font-medium text-blue-700 dark:text-blue-400"
+                                        class="mt-1.5 inline-block rounded-full whitespace-nowrap bg-blue-500/10 px-2 py-0.5 text-[11px] font-medium text-blue-700 dark:text-blue-400"
                                     >
                                         {{ prNoForLine(line) }}
                                     </span>
@@ -603,12 +614,29 @@ const submit = () => {
                                         "
                                     />
                                 </td>
-                                <td class="w-24 px-2 py-2">
+                                <td class="w-28 space-y-1 px-2 py-2">
+                                    <select
+                                        v-model="line.vat_mode"
+                                        :aria-label="`Item ${lineIndex + 1} VAT/Tax type`"
+                                        class="h-8 w-full rounded-md border border-input bg-background px-1.5 text-sm"
+                                    >
+                                        <option value="vat12">VAT 12%</option>
+                                        <option value="none">No VAT</option>
+                                        <option value="manual">Manual</option>
+                                    </select>
                                     <Input
+                                        v-if="line.vat_mode === 'manual'"
                                         v-model="line.tax"
+                                        :aria-label="`Item ${lineIndex + 1} VAT/Tax amount`"
                                         inputmode="decimal"
                                         class="h-8 px-2 text-right tabular-nums"
                                     />
+                                    <p
+                                        v-else
+                                        class="px-1 text-right text-xs text-muted-foreground tabular-nums"
+                                    >
+                                        {{ money(lineTax(line)) }}
+                                    </p>
                                     <InputError
                                         :message="
                                             error(`items.${lineIndex}.tax`)

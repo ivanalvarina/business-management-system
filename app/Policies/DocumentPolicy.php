@@ -3,6 +3,7 @@
 namespace App\Policies;
 
 use App\Models\Document;
+use App\Models\ReceivingReceipt;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
 
@@ -18,8 +19,17 @@ class DocumentPolicy
         return $user->can('documents.download') && $this->canViewParent($user, $document);
     }
 
+    /**
+     * A cancelled receiving receipt keeps its proof of delivery as it was.
+     */
     public function delete(User $user, Document $document): bool
     {
+        $parent = $document->documentable;
+
+        if ($parent instanceof ReceivingReceipt && $parent->status === ReceivingReceipt::STATUS_CANCELLED) {
+            return false;
+        }
+
         return $user->can('documents.delete') && $this->canViewParent($user, $document);
     }
 

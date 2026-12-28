@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Link, useForm } from '@inertiajs/vue3';
-import { Plus, Trash2 } from '@lucide/vue';
-import { computed, watch } from 'vue';
+import { Trash2 } from '@lucide/vue';
+import { computed, ref, watch } from 'vue';
 import ReceivingReceiptController from '@/actions/App/Http/Controllers/ReceivingReceiptController';
 import InputError from '@/components/InputError.vue';
 import { Button } from '@/components/ui/button';
@@ -14,6 +14,7 @@ type PoItem = {
     id: number;
     description: string;
     quantity: string;
+    remaining: string;
     unit: string;
 };
 type PurchaseOrderOption = {
@@ -36,8 +37,9 @@ type FormData = {
     checked_by_name: string;
     notes: string;
     items: Line[];
+    attachments: File[];
 };
-type Existing = Partial<FormData> & {
+type Existing = Partial<Omit<FormData, 'attachments'>> & {
     id: number;
     rr_no: string;
     items: Line[];
@@ -49,12 +51,6 @@ const props = defineProps<{
     receivingReceipt?: Existing;
 }>();
 
-const blankLine = (): Line => ({
-    purchase_order_item_id: null,
-    quantity: '1',
-    description: '',
-});
-
 const today = new Date().toISOString().slice(0, 10);
 
 const form = useForm<FormData>({
@@ -64,9 +60,12 @@ const form = useForm<FormData>({
     received_by_name: props.receivingReceipt?.received_by_name ?? '',
     checked_by_name: props.receivingReceipt?.checked_by_name ?? '',
     notes: props.receivingReceipt?.notes ?? '',
-    items: props.receivingReceipt?.items?.length
-        ? props.receivingReceipt.items
-        : [blankLine()],
+    attachments: [],
+    // Saved quantities come as 2.0000; the form keeps 2 decimals.
+    items: (props.receivingReceipt?.items ?? []).map((item) => ({
+        ...item,
+        quantity: Number(item.quantity).toFixed(2),
+    })),
 });
 
 const selectedPurchaseOrder = computed(() =>
@@ -81,39 +80,54 @@ watch(
             return;
         }
 
-        form.items = selectedPurchaseOrder.value?.items.length
-            ? selectedPurchaseOrder.value.items.map((item) => ({
-                  purchase_order_item_id: item.id,
-                  quantity: String(Number(item.quantity)),
-                  description: item.description,
-              }))
-            : [blankLine()];
+        // Lines come only from the PO, filled with what is still left to receive.
+        form.items = (selectedPurchaseOrder.value?.items ?? [])
+            .filter((item) => Number(item.remaining) > 0)
+            .map((item) => ({
+                purchase_order_item_id: item.id,
+                quantity: item.remaining,
+                description: item.description,
+            }));
     },
 );
 
-const applyPoItem = (line: Line) => {
-    const item = selectedPurchaseOrder.value?.items.find(
-        (item) => item.id === Number(line.purchase_order_item_id),
+const poItemFor = (line: Line) =>
+    selectedPurchaseOrder.value?.items.find(
+        (item) => item.id === line.purchase_order_item_id,
     );
 
-    if (!item) {
-        return;
-    }
+// Remove a line when that item did not arrive in this delivery.
+const removeLine = (index: number) => form.items.splice(index, 1);
 
-    line.quantity = String(Number(item.quantity));
-    line.description = item.description;
-};
-const addLine = () => form.items.push(blankLine());
-const removeLine = (index: number) => {
-    form.items.splice(index, 1);
+const MAX_ATTACHMENTS = 2;
+const MAX_ATTACHMENT_BYTES = 5 * 1024 * 1024;
+const attachmentError = ref('');
 
-    if (form.items.length === 0) {
-        addLine();
+// Quick check in the browser; the server checks the same limits.
+const setAttachments = (event: Event) => {
+    const input = event.target as HTMLInputElement;
+    const files = Array.from(input.files ?? []);
+    const tooBig = files.find((file) => file.size > MAX_ATTACHMENT_BYTES);
+
+    attachmentError.value =
+        files.length > MAX_ATTACHMENTS
+            ? `Choose at most ${MAX_ATTACHMENTS} files.`
+            : tooBig
+              ? `${tooBig.name} is larger than 5 MB.`
+              : '';
+
+    form.attachments = attachmentError.value ? [] : files;
+
+    if (attachmentError.value) {
+        input.value = '';
     }
 };
+
 const submit = () => {
     if (props.mode === 'create') {
-        form.post(ReceivingReceiptController.store.url());
+        form.post(ReceivingReceiptController.store.url(), {
+            forceFormData: true,
+        });
 
         return;
     }
@@ -132,9 +146,12 @@ const submit = () => {
             <CardHeader>
                 <CardTitle>Receiving details</CardTitle>
             </CardHeader>
-            <CardContent class="grid gap-4 md:grid-cols-2">
+            <CardContent class="grid items-start gap-4 md:grid-cols-2">
                 <div class="grid gap-2">
-                    <Label for="purchase_order_id">Purchase order</Label>
+                    <Label for="purchase_order_id"
+                        >Purchase order
+                        <span class="text-destructive">*</span></Label
+                    >
                     <select
                         id="purchase_order_id"
                         v-model="form.purchase_order_id"
@@ -152,7 +169,10 @@ const submit = () => {
                     <InputError :message="form.errors.purchase_order_id" />
                 </div>
                 <div class="grid gap-2">
-                    <Label for="invoice_no">Invoice / DR</Label>
+                    <Label for="invoice_no"
+                        >Invoice / DR
+                        <span class="text-destructive">*</span></Label
+                    >
                     <Input id="invoice_no" v-model="form.invoice_no" />
                     <InputError :message="form.errors.invoice_no" />
                 </div>
@@ -190,6 +210,29 @@ const submit = () => {
                     />
                     <InputError :message="form.errors.notes" />
                 </div>
+                <div v-if="mode === 'create'" class="grid gap-2 md:col-span-2">
+                    <Label for="attachments"
+                        >Attachments (delivery receipt, invoice)</Label
+                    >
+                    <Input
+                        id="attachments"
+                        type="file"
+                        multiple
+                        accept=".pdf,.doc,.docx,.xls,.xlsx,.csv,.txt,.jpg,.jpeg,.png"
+                        @change="setAttachments"
+                    />
+                    <p class="text-xs text-muted-foreground">
+                        Up to 2 files, 5 MB each. Optional.
+                    </p>
+                    <InputError
+                        :message="
+                            attachmentError ||
+                            form.errors.attachments ||
+                            error('attachments.0') ||
+                            error('attachments.1')
+                        "
+                    />
+                </div>
             </CardContent>
         </Card>
 
@@ -198,10 +241,10 @@ const submit = () => {
                 class="flex flex-row items-center justify-between gap-3"
             >
                 <CardTitle>Received items</CardTitle>
-                <Button type="button" variant="outline" @click="addLine">
-                    <Plus />
-                    Add line
-                </Button>
+                <span class="text-xs text-muted-foreground">
+                    Lines come from the purchase order. Remove a line if that
+                    item did not arrive.
+                </span>
             </CardHeader>
             <CardContent>
                 <div class="overflow-x-auto rounded-lg border">
@@ -219,29 +262,39 @@ const submit = () => {
                             </tr>
                         </thead>
                         <tbody class="divide-y">
+                            <tr v-if="form.items.length === 0">
+                                <td
+                                    colspan="4"
+                                    class="px-3 py-6 text-center text-muted-foreground"
+                                >
+                                    {{
+                                        form.purchase_order_id
+                                            ? 'Everything on this purchase order is already received.'
+                                            : 'Select a purchase order above to load its items.'
+                                    }}
+                                </td>
+                            </tr>
                             <tr
                                 v-for="(line, indexLine) in form.items"
                                 :key="indexLine"
                                 class="align-top"
                             >
                                 <td class="w-64 px-3 py-3">
-                                    <select
-                                        v-model="line.purchase_order_item_id"
-                                        class="h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
-                                        @change="applyPoItem(line)"
+                                    <p class="pt-2 font-medium">
+                                        {{
+                                            poItemFor(line)?.description ??
+                                            line.description
+                                        }}
+                                    </p>
+                                    <p
+                                        v-if="poItemFor(line)"
+                                        class="text-xs text-muted-foreground"
                                     >
-                                        <option :value="null">
-                                            Manual line
-                                        </option>
-                                        <option
-                                            v-for="item in selectedPurchaseOrder?.items ??
-                                            []"
-                                            :key="item.id"
-                                            :value="item.id"
-                                        >
-                                            {{ item.description }}
-                                        </option>
-                                    </select>
+                                        Ordered
+                                        {{ Number(poItemFor(line)?.quantity) }}
+                                        {{ poItemFor(line)?.unit }} · left
+                                        {{ Number(poItemFor(line)?.remaining) }}
+                                    </p>
                                     <InputError
                                         :message="
                                             error(

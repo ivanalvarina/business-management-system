@@ -57,6 +57,10 @@ class StoreVendorRequest extends FormRequest
     {
         return [
             function (Validator $validator): void {
+                if ($this->filled('vendor_name') && Vendor::query()->named($this->string('vendor_name'))->exists()) {
+                    $validator->errors()->add('vendor_name', __('A vendor with this name already exists.'));
+                }
+
                 if (! $this->filled('vendor_category_id') && ! $this->filled('new_category_name')) {
                     $validator->errors()->add('vendor_category_id', __('Select a vendor category or enter a new one.'));
                 }

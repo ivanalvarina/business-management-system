@@ -5,9 +5,13 @@ namespace App\Support;
 use App\Models\Approval;
 use App\Models\ApprovalWorkflow;
 use App\Models\Concerns\HasApprovals;
+use App\Models\User;
+use App\Notifications\DocumentApprovalNotification;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Spatie\Permission\Models\Role;
 
 /**
@@ -45,6 +49,7 @@ class ApprovalService
                     'sequence' => $step->sequence,
                     'step_name' => $step->name,
                     'role_id' => $step->role_id,
+                    'approver_id' => $step->approver_id,
                     'role_name' => $roleNames[$step->role_id] ?? '',
                     'status' => Approval::STATUS_PENDING,
                 ]);
@@ -52,6 +57,7 @@ class ApprovalService
         });
 
         $this->record($document, 'submitted_for_approval', $oldStatus, null, null, $request);
+        $this->notifyApprovers($document);
     }
 
     /**
@@ -84,6 +90,15 @@ class ApprovalService
         });
 
         $this->record($document, $document->status === 'approved' ? 'approved' : 'step_approved', $oldStatus, $step, $remarks, $request);
+
+        if ($document->status === 'approved') {
+            $this->notifyCreator($document, DocumentApprovalNotification::KIND_APPROVED, __('Approved'), __(':document was approved by :name.', [
+                'document' => $this->documentName($document),
+                'name' => $request->user()->name,
+            ]));
+        } else {
+            $this->notifyApprovers($document);
+        }
     }
 
     /**
@@ -115,6 +130,72 @@ class ApprovalService
         });
 
         $this->record($document, 'rejected', $oldStatus, $step, $remarks, $request);
+        $this->notifyCreator($document, DocumentApprovalNotification::KIND_REJECTED, __('Rejected'), __(':document was rejected by :name: :remarks', [
+            'document' => $this->documentName($document),
+            'name' => $request->user()->name,
+            'remarks' => $remarks,
+        ]));
+    }
+
+    /**
+     * Tells everyone who may decide the current step that the document is waiting for them.
+     * Uses the same rule as the Approve button, so the two never disagree.
+     *
+     * @param  Model&HasApprovals  $document
+     */
+    private function notifyApprovers(Model $document): void
+    {
+        $pending = $document->pendingApproval();
+        $approvePermission = $this->definition($document)['permission'].'.approve';
+
+        $approvers = User::query()
+            ->where('is_active', true)
+            ->whereKeyNot($document->created_by)
+            ->when(
+                $pending !== null,
+                fn (Builder $query) => $query->whereHas('roles', fn (Builder $query) => $query->whereKey($pending->role_id)),
+                fn (Builder $query) => $query->where(fn (Builder $query) => $query
+                    ->whereHas('permissions', fn (Builder $query) => $query->where('name', $approvePermission))
+                    ->orWhereHas('roles.permissions', fn (Builder $query) => $query->where('name', $approvePermission))),
+            )
+            ->get()
+            ->filter(fn (User $user): bool => $document->canBeDecidedBy($user, 'approve'));
+
+        Notification::send($approvers, new DocumentApprovalNotification(
+            DocumentApprovalNotification::KIND_APPROVAL_REQUESTED,
+            __('Approval needed'),
+            $pending === null
+                ? __(':document is waiting for your approval.', ['document' => $this->documentName($document)])
+                : __(':document is waiting for your approval (step: :step).', ['document' => $this->documentName($document), 'step' => $pending->step_name]),
+            $this->documentUrl($document),
+        ));
+    }
+
+    private function notifyCreator(Model $document, string $kind, string $title, string $message): void
+    {
+        $creator = User::query()->whereKey($document->created_by)->where('is_active', true)->first();
+
+        $creator?->notify(new DocumentApprovalNotification($kind, $title, $message, $this->documentUrl($document)));
+    }
+
+    /**
+     * @return array{label: string, model: class-string<Model>, permission: string, number: string, route: string}
+     */
+    private function definition(Model $document): array
+    {
+        return ApprovalWorkflow::documentTypes()[ApprovalWorkflow::documentTypeFor($document)];
+    }
+
+    private function documentName(Model $document): string
+    {
+        $definition = $this->definition($document);
+
+        return $definition['label'].' '.$document->getAttribute($definition['number']);
+    }
+
+    private function documentUrl(Model $document): string
+    {
+        return route($this->definition($document)['route'], $document, absolute: false);
     }
 
     /**

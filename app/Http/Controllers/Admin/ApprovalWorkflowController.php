@@ -8,6 +8,7 @@ use App\Http\Requests\Admin\UpdateApprovalWorkflowRequest;
 use App\Models\ApprovalWorkflow;
 use App\Models\ApprovalWorkflowStep;
 use App\Models\Company;
+use App\Models\User;
 use App\Support\AuditLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -22,7 +23,7 @@ class ApprovalWorkflowController extends Controller
     {
         return Inertia::render('admin/approval-workflows/Index', [
             'workflows' => ApprovalWorkflow::query()
-                ->with(['company:id,company_code,company_name', 'steps.role:id,name'])
+                ->with(['company:id,company_code,company_name', 'steps.role:id,name', 'steps.approver:id,name'])
                 ->orderBy('document_type')
                 ->orderBy('name')
                 ->get()
@@ -36,6 +37,7 @@ class ApprovalWorkflowController extends Controller
                     'steps' => $workflow->steps->map(fn (ApprovalWorkflowStep $step): array => [
                         'name' => $step->name,
                         'role_name' => $step->role?->name,
+                        'approver_name' => $step->approver?->name,
                     ])->values(),
                 ]),
             'can' => [
@@ -86,6 +88,7 @@ class ApprovalWorkflowController extends Controller
                 'steps' => $approvalWorkflow->steps->map(fn (ApprovalWorkflowStep $step): array => [
                     'name' => $step->name,
                     'role_id' => $step->role_id,
+                    'approver_id' => $step->approver_id,
                 ])->values(),
             ],
             ...$this->formOptions(),
@@ -134,7 +137,7 @@ class ApprovalWorkflowController extends Controller
     }
 
     /**
-     * @param  array<int, array{name: string, role_id: int}>  $steps
+     * @param  array<int, array{name: string, role_id: int, approver_id?: int|null}>  $steps
      */
     private function syncSteps(ApprovalWorkflow $workflow, array $steps): void
     {
@@ -145,6 +148,7 @@ class ApprovalWorkflowController extends Controller
                 'sequence' => $index + 1,
                 'name' => $step['name'],
                 'role_id' => $step['role_id'],
+                'approver_id' => $step['approver_id'] ?? null,
             ]);
         }
     }
@@ -168,6 +172,19 @@ class ApprovalWorkflowController extends Controller
                 ->where('guard_name', 'web')
                 ->orderBy('name')
                 ->get(),
+            // Active users with a role, so each step can offer the people who hold its role.
+            'approvers' => User::query()
+                ->select(['id', 'name'])
+                ->where('is_active', true)
+                ->whereHas('roles')
+                ->with('roles:id')
+                ->orderBy('name')
+                ->get()
+                ->map(fn (User $user): array => [
+                    'id' => $user->id,
+                    'name' => $user->name,
+                    'role_ids' => $user->roles->pluck('id')->all(),
+                ]),
         ];
     }
 
@@ -178,7 +195,7 @@ class ApprovalWorkflowController extends Controller
     {
         return [
             ...$workflow->only(['name', 'document_type', 'company_id', 'is_active']),
-            'steps' => $workflow->steps->map(fn (ApprovalWorkflowStep $step): string => "{$step->sequence}. {$step->name} (role #{$step->role_id})")->all(),
+            'steps' => $workflow->steps->map(fn (ApprovalWorkflowStep $step): string => "{$step->sequence}. {$step->name} (role #{$step->role_id}".($step->approver_id ? ", approver #{$step->approver_id}" : '').')')->all(),
         ];
     }
 }

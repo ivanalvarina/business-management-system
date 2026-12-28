@@ -52,6 +52,19 @@ class DocumentSequence extends Model
         return sprintf('RR-%d-%06d', $year, $number);
     }
 
+    /**
+     * VEN-000001, VEN-000002, ... One running series (year 0), since vendor codes do not restart yearly.
+     * Skips numbers an admin already used by typing a code by hand.
+     */
+    public static function nextVendorCode(): string
+    {
+        do {
+            $code = sprintf('VEN-%06d', self::nextNumber('VEN', 0));
+        } while (Vendor::query()->where('vendor_code', $code)->exists());
+
+        return $code;
+    }
+
     public static function nextPayrollVoucherNumber(Carbon|string $payDate): string
     {
         $year = Carbon::parse($payDate)->year;

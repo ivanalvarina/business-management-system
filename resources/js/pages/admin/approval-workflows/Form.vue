@@ -9,7 +9,11 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { index } from '@/routes/admin/approval-workflows';
 
-type Step = { name: string; role_id: number | null };
+type Step = {
+    name: string;
+    role_id: number | null;
+    approver_id: number | null;
+};
 type Workflow = {
     id: number;
     name: string;
@@ -24,6 +28,7 @@ const props = defineProps<{
     documentTypes: { value: string; label: string }[];
     companies: { id: number; company_code: string; company_name: string }[];
     roles: { id: number; name: string }[];
+    approvers: { id: number; name: string; role_ids: number[] }[];
 }>();
 
 const form = useForm({
@@ -33,13 +38,29 @@ const form = useForm({
     company_id: props.workflow?.company_id ?? null,
     is_active: props.workflow?.is_active ?? true,
     steps: props.workflow?.steps.map((step) => ({ ...step })) ?? [
-        { name: '', role_id: null } as Step,
+        { name: '', role_id: null, approver_id: null } as Step,
     ],
 });
 
 const error = (key: string) => (form.errors as Record<string, string>)[key];
 
-const addStep = () => form.steps.push({ name: '', role_id: null });
+const addStep = () =>
+    form.steps.push({ name: '', role_id: null, approver_id: null });
+
+const approversFor = (step: Step) =>
+    props.approvers.filter(
+        (approver) =>
+            step.role_id !== null && approver.role_ids.includes(step.role_id),
+    );
+
+// A picked approver must hold the step role, so clear it when the role changes.
+const onRoleChange = (step: Step) => {
+    if (
+        !approversFor(step).some((approver) => approver.id === step.approver_id)
+    ) {
+        step.approver_id = null;
+    }
+};
 const removeStep = (stepIndex: number) => form.steps.splice(stepIndex, 1);
 const moveStep = (stepIndex: number, offset: -1 | 1) => {
     const [step] = form.steps.splice(stepIndex, 1);
@@ -131,8 +152,10 @@ const submit = () =>
                     <CardTitle>Approval steps</CardTitle>
                     <p class="mt-1 text-sm text-muted-foreground">
                         Steps run from top to bottom. Anyone with the step's
-                        role can approve it, except the person who created the
-                        document.
+                        role can approve it, unless you pick a specific
+                        approver. If that person is deactivated or loses the
+                        role, anyone with the role can approve again. The person
+                        who created the document can never approve it.
                     </p>
                 </div>
                 <Button type="button" variant="outline" @click="addStep">
@@ -144,7 +167,7 @@ const submit = () =>
                 <div
                     v-for="(step, stepIndex) in form.steps"
                     :key="stepIndex"
-                    class="grid gap-3 rounded-lg border p-3 md:grid-cols-[2rem_1fr_1fr_auto] md:items-start"
+                    class="grid gap-3 rounded-lg border p-3 md:grid-cols-[2rem_1fr_1fr_1fr_auto] md:items-start"
                 >
                     <span class="pt-2 font-semibold text-muted-foreground"
                         >{{ stepIndex + 1 }}.</span
@@ -161,7 +184,9 @@ const submit = () =>
                     <div class="grid gap-1">
                         <select
                             v-model="step.role_id"
+                            :aria-label="`Step ${stepIndex + 1} approver role`"
                             class="h-9 rounded-md border border-input bg-background px-3 text-sm"
+                            @change="onRoleChange(step)"
                         >
                             <option :value="null">Select approver role</option>
                             <option
@@ -174,6 +199,26 @@ const submit = () =>
                         </select>
                         <InputError
                             :message="error(`steps.${stepIndex}.role_id`)"
+                        />
+                    </div>
+                    <div class="grid gap-1">
+                        <select
+                            v-model="step.approver_id"
+                            :aria-label="`Step ${stepIndex + 1} specific approver`"
+                            :disabled="step.role_id === null"
+                            class="h-9 rounded-md border border-input bg-background px-3 text-sm disabled:opacity-60"
+                        >
+                            <option :value="null">Anyone with this role</option>
+                            <option
+                                v-for="approver in approversFor(step)"
+                                :key="approver.id"
+                                :value="approver.id"
+                            >
+                                {{ approver.name }}
+                            </option>
+                        </select>
+                        <InputError
+                            :message="error(`steps.${stepIndex}.approver_id`)"
                         />
                     </div>
                     <div class="flex gap-1">

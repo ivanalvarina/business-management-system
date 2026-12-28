@@ -9,6 +9,8 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { asNumber, detectVatMode, round2, vatAmount } from '@/lib/vat';
+import type { VatMode } from '@/lib/vat';
 import { index } from '@/routes/purchase-requests';
 
 type CompanyOption = { id: number; company_code: string; company_name: string };
@@ -33,6 +35,7 @@ type Line = {
     unit: string;
     unit_price: string;
     tax: string;
+    vat_mode: VatMode;
 };
 type FormData = {
     company_id: number | null;
@@ -51,10 +54,10 @@ type FormData = {
     notes: string;
     items: Line[];
 };
-type Existing = Partial<FormData> & {
+type Existing = Partial<Omit<FormData, 'items'>> & {
     id: number;
     pr_no: string;
-    items: Line[];
+    items: Omit<Line, 'vat_mode'>[];
 };
 
 const props = defineProps<{
@@ -72,7 +75,11 @@ const blankLine = (): Line => ({
     unit: '',
     unit_price: '0.00',
     tax: '0.00',
+    vat_mode: 'vat12',
 });
+
+const lineSubtotal = (line: Omit<Line, 'vat_mode'>) =>
+    round2(asNumber(line.quantity) * asNumber(line.unit_price));
 
 const today = new Date().toISOString().slice(0, 10);
 
@@ -93,7 +100,11 @@ const form = useForm<FormData>({
     currency: props.purchaseRequest?.currency ?? 'PHP',
     notes: props.purchaseRequest?.notes ?? '',
     items: props.purchaseRequest?.items?.length
-        ? props.purchaseRequest.items
+        ? props.purchaseRequest.items.map((line) => ({
+              ...line,
+              quantity: asNumber(line.quantity).toFixed(2),
+              vat_mode: detectVatMode(lineSubtotal(line), line.tax),
+          }))
         : [blankLine()],
 });
 
@@ -111,20 +122,14 @@ const money = (value: number) =>
         maximumFractionDigits: 2,
     });
 
-const asNumber = (value: string | number | null | undefined) => {
-    const number = Number(value ?? 0);
-
-    return Number.isFinite(number) ? number : 0;
-};
-
-const lineSubtotal = (line: Line) =>
-    asNumber(line.quantity) * asNumber(line.unit_price);
-const lineTotal = (line: Line) => lineSubtotal(line) + asNumber(line.tax);
+const lineTax = (line: Line) =>
+    vatAmount(line.vat_mode, lineSubtotal(line), line.tax);
+const lineTotal = (line: Line) => lineSubtotal(line) + lineTax(line);
 const subtotal = computed(() =>
     form.items.reduce((total, line) => total + lineSubtotal(line), 0),
 );
 const taxAmount = computed(() =>
-    form.items.reduce((total, line) => total + asNumber(line.tax), 0),
+    form.items.reduce((total, line) => total + lineTax(line), 0),
 );
 const totalAmount = computed(() => subtotal.value + taxAmount.value);
 const error = (key: string) => (form.errors as Record<string, string>)[key];
@@ -167,6 +172,14 @@ const onCompanyChange = () => {
 };
 
 const submit = () => {
+    form.transform((data) => ({
+        ...data,
+        items: data.items.map((line) => ({
+            ...line,
+            tax: lineTax(line).toFixed(2),
+        })),
+    }));
+
     if (props.mode === 'create') {
         form.post(PurchaseRequestController.store.url());
 
@@ -192,7 +205,10 @@ const submit = () => {
                 <div class="grid items-start gap-4 md:grid-cols-3">
                     <!-- Row 1 -->
                     <div class="grid gap-2">
-                        <Label for="company_id">Company</Label>
+                        <Label for="company_id"
+                            >Company
+                            <span class="text-destructive">*</span></Label
+                        >
                         <select
                             id="company_id"
                             v-model="form.company_id"
@@ -211,7 +227,10 @@ const submit = () => {
                         <InputError :message="form.errors.company_id" />
                     </div>
                     <div class="grid gap-2">
-                        <Label for="vendor_id">Vendor</Label>
+                        <Label for="vendor_id"
+                            >Vendor
+                            <span class="text-destructive">*</span></Label
+                        >
                         <Input
                             v-if="isManualVendor"
                             id="vendor_name"
@@ -251,7 +270,10 @@ const submit = () => {
                         />
                     </div>
                     <div class="grid gap-2">
-                        <Label for="request_type">Request type</Label>
+                        <Label for="request_type"
+                            >Request type
+                            <span class="text-destructive">*</span></Label
+                        >
                         <select
                             id="request_type"
                             v-model="form.request_type"
@@ -270,7 +292,10 @@ const submit = () => {
                         v-if="form.request_type === 'client'"
                         class="grid gap-2 md:col-span-3"
                     >
-                        <Label for="client_project">Client / project</Label>
+                        <Label for="client_project"
+                            >Client / project
+                            <span class="text-destructive">*</span></Label
+                        >
                         <Input
                             id="client_project"
                             v-model="form.client_project"
@@ -279,7 +304,10 @@ const submit = () => {
                     </div>
                     <template v-else>
                         <div class="grid gap-2">
-                            <Label for="department">Department</Label>
+                            <Label for="department"
+                                >Department
+                                <span class="text-destructive">*</span></Label
+                            >
                             <Input
                                 id="department"
                                 v-model="form.department"
@@ -288,7 +316,10 @@ const submit = () => {
                             <InputError :message="form.errors.department" />
                         </div>
                         <div class="grid gap-2 md:col-span-2">
-                            <Label for="purpose">Purpose</Label>
+                            <Label for="purpose"
+                                >Purpose
+                                <span class="text-destructive">*</span></Label
+                            >
                             <Input
                                 id="purpose"
                                 v-model="form.purpose"
@@ -300,7 +331,10 @@ const submit = () => {
 
                     <!-- Row 2 -->
                     <div class="grid gap-2">
-                        <Label for="request_date">Request date</Label>
+                        <Label for="request_date"
+                            >Request date
+                            <span class="text-destructive">*</span></Label
+                        >
                         <Input
                             id="request_date"
                             v-model="form.request_date"
@@ -318,7 +352,10 @@ const submit = () => {
                         <InputError :message="form.errors.date_required" />
                     </div>
                     <div class="grid gap-2">
-                        <Label for="currency">Currency</Label>
+                        <Label for="currency"
+                            >Currency
+                            <span class="text-destructive">*</span></Label
+                        >
                         <Input
                             id="currency"
                             v-model="form.currency"
@@ -377,10 +414,18 @@ const submit = () => {
                                 <th class="px-3 py-3 font-medium">Item</th>
                                 <th class="px-3 py-3 font-medium">
                                     Description
+                                    <span class="text-destructive">*</span>
                                 </th>
-                                <th class="px-3 py-3 font-medium">Qty</th>
-                                <th class="px-3 py-3 font-medium">Unit</th>
-                                <th class="px-3 py-3 font-medium">Price</th>
+                                <th class="px-3 py-3 font-medium">
+                                    Qty <span class="text-destructive">*</span>
+                                </th>
+                                <th class="px-3 py-3 font-medium">
+                                    Unit <span class="text-destructive">*</span>
+                                </th>
+                                <th class="px-3 py-3 font-medium">
+                                    Price
+                                    <span class="text-destructive">*</span>
+                                </th>
                                 <th class="px-3 py-3 font-medium">VAT/Tax</th>
                                 <th class="px-3 py-3 text-right font-medium">
                                     Total
@@ -454,11 +499,28 @@ const submit = () => {
                                         "
                                     />
                                 </td>
-                                <td class="w-32 px-3 py-3">
+                                <td class="w-36 space-y-2 px-3 py-3">
+                                    <select
+                                        v-model="line.vat_mode"
+                                        :aria-label="`Item ${lineIndex + 1} VAT/Tax type`"
+                                        class="h-9 w-full rounded-md border border-input bg-background px-2 text-sm"
+                                    >
+                                        <option value="vat12">VAT 12%</option>
+                                        <option value="none">No VAT</option>
+                                        <option value="manual">Manual</option>
+                                    </select>
                                     <Input
+                                        v-if="line.vat_mode === 'manual'"
                                         v-model="line.tax"
+                                        :aria-label="`Item ${lineIndex + 1} VAT/Tax amount`"
                                         inputmode="decimal"
                                     />
+                                    <p
+                                        v-else
+                                        class="px-1 text-xs text-muted-foreground"
+                                    >
+                                        {{ money(lineTax(line)) }}
+                                    </p>
                                     <InputError
                                         :message="
                                             error(`items.${lineIndex}.tax`)

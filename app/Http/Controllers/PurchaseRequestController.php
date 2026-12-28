@@ -76,6 +76,8 @@ class PurchaseRequestController extends Controller
         $validated = $request->validated();
 
         $purchaseRequest = DB::transaction(function () use ($request, $validated): PurchaseRequest {
+            $validated = $this->withListedVendor($validated, $request->user());
+
             $purchaseRequest = PurchaseRequest::create([
                 ...$this->attributes($validated),
                 ...$this->calculateTotals($validated['items']),
@@ -128,7 +130,9 @@ class PurchaseRequestController extends Controller
         $validated = $request->validated();
         $oldValues = $purchaseRequest->only($this->auditedAttributes());
 
-        DB::transaction(function () use ($purchaseRequest, $validated): void {
+        DB::transaction(function () use ($request, $purchaseRequest, $validated): void {
+            $validated = $this->withListedVendor($validated, $request->user());
+
             $purchaseRequest->update([
                 ...$this->attributes($validated),
                 ...$this->calculateTotals($validated['items']),
@@ -221,6 +225,24 @@ class PurchaseRequestController extends Controller
         Inertia::flash('toast', ['type' => 'success', 'message' => $message]);
 
         return back();
+    }
+
+    /**
+     * A typed vendor name is added to the vendor list (or reuses the vendor with that name),
+     * so the PR always points to a real vendor that a PO can use.
+     *
+     * @param  array<string, mixed>  $validated
+     * @return array<string, mixed>
+     */
+    private function withListedVendor(array $validated, User $user): array
+    {
+        if (! empty($validated['vendor_id'])) {
+            return $validated;
+        }
+
+        $vendor = Vendor::findOrCreateForCompany($validated['vendor_name'], (int) $validated['company_id'], $user->id);
+
+        return [...$validated, 'vendor_id' => $vendor->id, 'vendor_name' => null];
     }
 
     /**

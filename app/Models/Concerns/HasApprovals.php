@@ -28,7 +28,7 @@ trait HasApprovals
      */
     public function currentApprovals(): Collection
     {
-        $approvals = $this->approvals()->with('actor:id,name')->get();
+        $approvals = $this->approvals()->with(['actor:id,name', 'approver:id,name'])->get();
 
         return $approvals
             ->where('cycle', $approvals->max('cycle'))
@@ -48,7 +48,9 @@ trait HasApprovals
     /**
      * Whether the user may approve or reject this document now.
      * With a workflow running, the user needs the role of the current step.
-     * Without one, the user needs the module's approve / reject permission.
+     * If the step names a specific approver, only that user may decide, unless
+     * that user can no longer act on it; then anyone with the role may.
+     * Without a workflow, the user needs the module's approve / reject permission.
      * The creator can never decide on their own document.
      */
     public function canBeDecidedBy(User $user, string $ability): bool
@@ -65,6 +67,27 @@ trait HasApprovals
             return $user->can("{$module}.{$ability}");
         }
 
-        return $user->roles->contains('id', $pending->role_id);
+        if (! $user->roles->contains('id', $pending->role_id)) {
+            return false;
+        }
+
+        return $pending->approver_id === null
+            || (int) $pending->approver_id === (int) $user->id
+            || ! $this->assignedApproverCanAct($pending);
+    }
+
+    /**
+     * Whether the step's named approver can still decide: active, still has the role,
+     * can access the company and did not create the document.
+     */
+    public function assignedApproverCanAct(Approval $pending): bool
+    {
+        $approver = $pending->approver;
+
+        return $approver !== null
+            && $approver->is_active
+            && (int) $approver->id !== (int) $this->created_by
+            && $approver->roles->contains('id', $pending->role_id)
+            && $approver->canAccessCompany($this->company);
     }
 }

@@ -7,6 +7,7 @@ export type ApprovalStep = {
     sequence: number;
     step_name: string;
     role_name: string;
+    approver_name: string | null;
     status: 'pending' | 'approved' | 'rejected' | 'skipped';
     acted_by: string | null;
     acted_at: string | null;
@@ -60,6 +61,9 @@ const label = (step: ApprovalStep) => {
                         </p>
                         <p class="text-sm text-muted-foreground">
                             Role: {{ step.role_name }}
+                            <template v-if="step.approver_name">
+                                · Approver: {{ step.approver_name }}
+                            </template>
                         </p>
                         <p
                             v-if="step.remarks"

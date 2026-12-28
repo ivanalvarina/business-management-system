@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\AuditLog;
 use App\Models\Company;
 use App\Models\ProductService;
 use App\Models\PurchaseOrder;
@@ -12,9 +13,19 @@ use Inertia\Testing\AssertableInertia as Assert;
 
 function purchaseOrderPayload(Company $company, Vendor $vendor, ?ProductService $product = null): array
 {
+    $purchaseRequest = PurchaseRequest::factory()->create([
+        'company_id' => $company->id,
+        'vendor_id' => $vendor->id,
+        'status' => PurchaseRequest::STATUS_APPROVED,
+    ]);
+    [$firstItem, $secondItem] = PurchaseRequestItem::factory()->count(2)->create([
+        'purchase_request_id' => $purchaseRequest->id,
+    ]);
+
     return [
         'company_id' => $company->id,
         'vendor_id' => $vendor->id,
+        'purchase_request_ids' => [$purchaseRequest->id],
         'po_date' => '2026-05-15',
         'expected_delivery' => '2026-06-15',
         'currency' => 'PHP',
@@ -24,8 +35,9 @@ function purchaseOrderPayload(Company $company, Vendor $vendor, ?ProductService 
         'items' => [
             [
                 'product_service_id' => $product?->id,
+                'purchase_request_item_id' => $firstItem->id,
                 'description' => 'Snapshot line',
-                'quantity' => '2.0000',
+                'quantity' => '2.00',
                 'unit' => 'pc',
                 'unit_price' => '100.00',
                 'discount' => '10.00',
@@ -33,8 +45,9 @@ function purchaseOrderPayload(Company $company, Vendor $vendor, ?ProductService 
             ],
             [
                 'product_service_id' => null,
+                'purchase_request_item_id' => $secondItem->id,
                 'description' => 'Manual service',
-                'quantity' => '1.5000',
+                'quantity' => '1.50',
                 'unit' => 'hour',
                 'unit_price' => '50.00',
                 'discount' => '0.00',
@@ -171,7 +184,7 @@ test('purchase orders can link multiple approved purchase requests and their ite
         'purchase_request_id' => $firstPurchaseRequest->id,
         'product_service_id' => $product->id,
         'description' => 'Approved PR line',
-        'quantity' => '3.0000',
+        'quantity' => '3.00',
         'unit' => 'pcs',
         'unit_price' => '125.00',
         'tax' => '0.00',
@@ -180,7 +193,7 @@ test('purchase orders can link multiple approved purchase requests and their ite
         'purchase_request_id' => $secondPurchaseRequest->id,
         'product_service_id' => null,
         'description' => 'Second approved PR line',
-        'quantity' => '2.0000',
+        'quantity' => '2.00',
         'unit' => 'lot',
         'unit_price' => '50.00',
         'tax' => '0.00',
@@ -192,7 +205,7 @@ test('purchase orders can link multiple approved purchase requests and their ite
             'product_service_id' => $product->id,
             'purchase_request_item_id' => $firstPurchaseRequestItem->id,
             'description' => 'Approved PR line snapshot',
-            'quantity' => '3.0000',
+            'quantity' => '3.00',
             'unit' => 'pcs',
             'unit_price' => '125.00',
             'discount' => '0.00',
@@ -202,7 +215,7 @@ test('purchase orders can link multiple approved purchase requests and their ite
             'product_service_id' => null,
             'purchase_request_item_id' => $secondPurchaseRequestItem->id,
             'description' => 'Second approved PR line snapshot',
-            'quantity' => '2.0000',
+            'quantity' => '2.00',
             'unit' => 'lot',
             'unit_price' => '50.00',
             'discount' => '0.00',
@@ -241,8 +254,6 @@ test('purchase orders only expose and accept approved purchase requests', functi
         'vendor_id' => $vendor->id,
         'status' => PurchaseRequest::STATUS_DRAFT,
     ]);
-    $payload = purchaseOrderPayload($company, $vendor);
-    $payload['purchase_request_ids'] = [$draftPurchaseRequest->id];
 
     $this->actingAs($user)
         ->get(route('purchase-orders.create'))
@@ -252,6 +263,9 @@ test('purchase orders only expose and accept approved purchase requests', functi
             ->has('purchaseRequests', 1)
             ->where('purchaseRequests.0.id', $approvedPurchaseRequest->id)
         );
+
+    $payload = purchaseOrderPayload($company, $vendor);
+    $payload['purchase_request_ids'] = [$draftPurchaseRequest->id];
 
     $this->actingAs($user)
         ->post(route('purchase-orders.store'), $payload)
@@ -281,6 +295,24 @@ test('purchase order linked items must belong to the selected purchase request',
     $this->actingAs($user)
         ->post(route('purchase-orders.store'), $payload)
         ->assertSessionHasErrors('items.0.purchase_request_item_id');
+});
+
+test('purchase orders must be created from an approved purchase request', function () {
+    $user = userWithPermissions(['purchase-orders.create']);
+    [$company, $vendor] = companyVendorForPurchaseOrder($user);
+    $payload = purchaseOrderPayload($company, $vendor);
+
+    $this->actingAs($user)
+        ->post(route('purchase-orders.store'), [...$payload, 'purchase_request_ids' => []])
+        ->assertSessionHasErrors('purchase_request_ids');
+
+    $payload['items'][1]['purchase_request_item_id'] = null;
+
+    $this->actingAs($user)
+        ->post(route('purchase-orders.store'), $payload)
+        ->assertSessionHasErrors('items.1.purchase_request_item_id');
+
+    expect(PurchaseOrder::count())->toBe(0);
 });
 
 test('purchase order status transitions are controlled', function () {
@@ -320,10 +352,28 @@ test('purchase order status transitions are controlled', function () {
     expect($purchaseOrder->fresh()->status)->toBe(PurchaseOrder::STATUS_SENT);
 
     $this->actingAs($user)
+        ->patch(route('purchase-orders.complete', $purchaseOrder), ['remarks' => 'Vendor cannot deliver the rest'])
+        ->assertStatus(422);
+
+    expect($purchaseOrder->fresh()->status)->toBe(PurchaseOrder::STATUS_SENT);
+
+    ReceivingReceipt::factory()->create([
+        'purchase_order_id' => $purchaseOrder->id,
+        'company_id' => $company->id,
+        'vendor_id' => $vendor->id,
+        'status' => ReceivingReceipt::STATUS_RECEIVED,
+    ]);
+
+    $this->actingAs($user)
         ->patch(route('purchase-orders.complete', $purchaseOrder))
+        ->assertSessionHasErrors('remarks');
+
+    $this->actingAs($user)
+        ->patch(route('purchase-orders.complete', $purchaseOrder), ['remarks' => 'Vendor cannot deliver the rest'])
         ->assertRedirect();
 
-    expect($purchaseOrder->fresh()->status)->toBe(PurchaseOrder::STATUS_COMPLETED);
+    expect($purchaseOrder->fresh()->status)->toBe(PurchaseOrder::STATUS_COMPLETED)
+        ->and(AuditLog::query()->where('action', 'completed')->latest('id')->firstOrFail()->new_values['remarks'])->toBe('Vendor cannot deliver the rest');
 });
 
 test('approved purchase orders cannot be freely edited', function () {
@@ -374,12 +424,7 @@ test('purchase order print uses company logo and print signatories', function ()
 test('a purchase request can only be on one open purchase order at a time', function () {
     $user = userWithPermissions(['purchase-orders.create', 'purchase-orders.view']);
     [$company, $vendor] = companyVendorForPurchaseOrder($user);
-    $purchaseRequest = PurchaseRequest::factory()->create([
-        'company_id' => $company->id,
-        'vendor_id' => $vendor->id,
-        'status' => PurchaseRequest::STATUS_APPROVED,
-    ]);
-    $payload = [...purchaseOrderPayload($company, $vendor), 'purchase_request_ids' => [$purchaseRequest->id]];
+    $payload = purchaseOrderPayload($company, $vendor);
 
     $this->actingAs($user)->post(route('purchase-orders.store'), $payload)->assertRedirect();
 
@@ -417,4 +462,34 @@ test('purchase orders with receiving receipts cannot be cancelled', function () 
         ->assertStatus(422);
 
     expect($purchaseOrder->fresh()->status)->toBe(PurchaseOrder::STATUS_SENT);
+});
+
+test('a purchase request with a typed vendor gives the purchase order a vendor to fill in', function () {
+    $user = userWithPermissions(['purchase-orders.create', 'purchase-requests.create']);
+    $company = Company::factory()->create();
+    $company->users()->attach($user);
+
+    $this->actingAs($user)
+        ->post(route('purchase-requests.store'), [
+            'company_id' => $company->id,
+            'vendor_name' => 'Maynilad',
+            'request_type' => PurchaseRequest::TYPE_INTERNAL,
+            'department' => 'Admin',
+            'purpose' => 'Water bill',
+            'request_date' => '2026-12-01',
+            'currency' => 'PHP',
+            'items' => [['description' => 'Water bill - Nov 2026', 'quantity' => '1', 'unit' => 'bill', 'unit_price' => '1500.00', 'tax' => '0.00']],
+        ])
+        ->assertRedirect();
+
+    $purchaseRequest = PurchaseRequest::firstOrFail();
+    $purchaseRequest->update(['status' => PurchaseRequest::STATUS_APPROVED]);
+
+    $this->actingAs($user)
+        ->get(route('purchase-orders.create'))
+        ->assertInertia(fn (Assert $page) => $page
+            ->where('purchaseRequests.0.vendor_id', $purchaseRequest->vendor_id)
+            ->where('vendors.0.id', $purchaseRequest->vendor_id)
+            ->where('vendors.0.vendor_name', 'Maynilad')
+        );
 });

@@ -11,6 +11,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
 
 /**
  * @property int $id
@@ -36,6 +37,42 @@ class Vendor extends Model
 
     /** @use HasFactory<VendorFactory> */
     use HasFactory;
+
+    /**
+     * Same name ignoring case and outer spaces, so "Meralco" and " meralco " count as one vendor.
+     *
+     * @param  Builder<Vendor>  $query
+     */
+    public function scopeNamed(Builder $query, string $name): void
+    {
+        $query->whereRaw('LOWER(TRIM(vendor_name)) = ?', [Str::lower(Str::squish($name))]);
+    }
+
+    /**
+     * Returns the vendor with this name, or adds it to the vendor list with an automatic code,
+     * and makes sure it is linked to the company.
+     *
+     * shortcut: two people typing the same new name at the same second can create two vendors; add a unique name index if that happens.
+     */
+    public static function findOrCreateForCompany(string $name, int $companyId, ?int $createdBy): self
+    {
+        $vendor = self::query()->named($name)->first() ?? self::create([
+            'vendor_code' => DocumentSequence::nextVendorCode(),
+            'vendor_name' => Str::squish($name),
+            'vendor_category_id' => VendorCategory::query()->firstOrCreate(
+                ['name' => 'Uncategorized'],
+                ['status' => VendorCategory::STATUS_ACTIVE],
+            )->id,
+            'status' => self::STATUS_ACTIVE,
+            'created_by' => $createdBy,
+        ]);
+
+        if (! $vendor->companies()->whereKey($companyId)->exists()) {
+            $vendor->companies()->attach($companyId, ['status' => Company::STATUS_ACTIVE]);
+        }
+
+        return $vendor;
+    }
 
     /**
      * @return BelongsTo<VendorCategory, $this>

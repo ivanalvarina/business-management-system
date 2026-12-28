@@ -16,13 +16,14 @@ use Illuminate\Support\Carbon;
  * @property int $sequence
  * @property string $step_name
  * @property int|null $role_id
+ * @property int|null $approver_id
  * @property string $role_name
  * @property string $status
  * @property int|null $acted_by
  * @property Carbon|null $acted_at
  * @property string|null $remarks
  */
-#[Fillable(['cycle', 'sequence', 'step_name', 'role_id', 'role_name', 'status', 'acted_by', 'acted_at', 'remarks'])]
+#[Fillable(['cycle', 'sequence', 'step_name', 'role_id', 'approver_id', 'role_name', 'status', 'acted_by', 'acted_at', 'remarks'])]
 class Approval extends Model
 {
     public const STATUS_PENDING = 'pending';
@@ -50,6 +51,14 @@ class Approval extends Model
     }
 
     /**
+     * @return BelongsTo<User, $this>
+     */
+    public function approver(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'approver_id');
+    }
+
+    /**
      * @return array{id: int, sequence: int, step_name: string, role_name: string, status: string, acted_by: string|null, acted_at: string|null, remarks: string|null}
      */
     public function toPayload(): array
@@ -59,6 +68,7 @@ class Approval extends Model
             'sequence' => $this->sequence,
             'step_name' => $this->step_name,
             'role_name' => $this->role_name,
+            'approver_name' => $this->approver?->name,
             'status' => $this->status,
             'acted_by' => $this->actor?->name,
             'acted_at' => $this->acted_at?->toDateTimeString(),

@@ -6,6 +6,8 @@ use App\Models\PurchaseOrderItem;
 use App\Models\ReceivingReceipt;
 use App\Models\User;
 use App\Models\Vendor;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 
 function receivingReceiptPurchaseOrder(User $user): array
 {
@@ -39,7 +41,7 @@ function receivingReceiptPayload(PurchaseOrder $purchaseOrder, PurchaseOrderItem
         'items' => [
             [
                 'purchase_order_item_id' => $item->id,
-                'quantity' => '2.0000',
+                'quantity' => '2.00',
                 'description' => 'UPS unit',
             ],
         ],
@@ -162,4 +164,112 @@ test('completed purchase orders cannot get new receipts and are not offered in t
     $this->actingAs($user)
         ->get(route('receiving-receipts.create'))
         ->assertInertia(fn ($page) => $page->has('purchaseOrders', 0));
+});
+
+test('receipts need an invoice or DR number and quantities with at most 2 decimals', function () {
+    $user = userWithPermissions('receiving-receipts.create');
+    [, , $purchaseOrder, $item] = receivingReceiptPurchaseOrder($user);
+    $payload = receivingReceiptPayload($purchaseOrder, $item);
+    $payload['items'][0]['quantity'] = '1.255';
+
+    $this->actingAs($user)
+        ->post(route('receiving-receipts.store'), [...$payload, 'invoice_no' => ''])
+        ->assertSessionHasErrors(['invoice_no', 'items.0.quantity']);
+
+    expect(ReceivingReceipt::count())->toBe(0);
+});
+
+test('a receipt takes at most 2 attachments of 5 MB each, and a cancelled one is read-only', function () {
+    Storage::fake('local');
+    $user = userWithPermissions(['receiving-receipts.create', 'receiving-receipts.view', 'receiving-receipts.delete', 'documents.upload', 'documents.delete']);
+    [, , $purchaseOrder, $item] = receivingReceiptPurchaseOrder($user);
+    $this->actingAs($user)->post(route('receiving-receipts.store'), receivingReceiptPayload($purchaseOrder, $item));
+    $receipt = ReceivingReceipt::firstOrFail();
+    $upload = fn (int $kilobytes, string $name = 'dr.pdf'): array => [
+        'documentable_type' => 'receiving_receipt',
+        'documentable_id' => $receipt->id,
+        'document_type' => 'Delivery receipt',
+        'file' => UploadedFile::fake()->create($name, $kilobytes, 'application/pdf'),
+    ];
+
+    $this->actingAs($user)->post(route('documents.store'), $upload(5121))->assertSessionHasErrors('file');
+    $this->actingAs($user)->post(route('documents.store'), $upload(5120, 'dr.pdf'))->assertSessionHasNoErrors();
+    $this->actingAs($user)->post(route('documents.store'), $upload(100, 'invoice.pdf'))->assertSessionHasNoErrors();
+    $this->actingAs($user)
+        ->post(route('documents.store'), $upload(100, 'third.pdf'))
+        ->assertSessionHasErrors(['file' => 'This receiving receipt already has 2 attachments. Delete one first.']);
+
+    expect($receipt->documents()->count())->toBe(2);
+
+    $receipt->update(['status' => ReceivingReceipt::STATUS_CANCELLED]);
+    $receipt->documents()->first()->delete();
+
+    $this->actingAs($user)
+        ->post(route('documents.store'), $upload(100))
+        ->assertSessionHasErrors(['file' => 'A cancelled receiving receipt cannot get new attachments.']);
+
+    $this->actingAs($user)
+        ->delete(route('documents.destroy', $receipt->documents()->firstOrFail()))
+        ->assertForbidden();
+});
+
+test('receipt lines must come from the purchase order, and the form offers what is left to receive', function () {
+    $user = userWithPermissions('receiving-receipts.create');
+    [, , $purchaseOrder, $item] = receivingReceiptPurchaseOrder($user);
+    $payload = receivingReceiptPayload($purchaseOrder, $item);
+
+    $this->actingAs($user)
+        ->post(route('receiving-receipts.store'), [...$payload, 'items' => [['purchase_order_item_id' => null, 'quantity' => '1', 'description' => 'Extra item']]])
+        ->assertSessionHasErrors('items.0.purchase_order_item_id');
+
+    $payload['items'][0]['quantity'] = '0.50';
+    $this->actingAs($user)->post(route('receiving-receipts.store'), $payload)->assertSessionHasNoErrors();
+
+    $this->actingAs($user)
+        ->get(route('receiving-receipts.create'))
+        ->assertInertia(fn ($page) => $page
+            ->where('purchaseOrders.0.items.0.quantity', '2.0000')
+            ->where('purchaseOrders.0.items.0.remaining', '1.50')
+        );
+});
+
+test('a receipt can be recorded with its attachments in one step', function () {
+    Storage::fake('local');
+    $user = userWithPermissions(['receiving-receipts.create', 'documents.upload']);
+    [, , $purchaseOrder, $item] = receivingReceiptPurchaseOrder($user);
+    $file = fn (string $name, int $kilobytes = 100): UploadedFile => UploadedFile::fake()->create($name, $kilobytes, 'application/pdf');
+
+    $this->actingAs($user)
+        ->post(route('receiving-receipts.store'), [...receivingReceiptPayload($purchaseOrder, $item), 'attachments' => [$file('a.pdf'), $file('b.pdf'), $file('c.pdf')]])
+        ->assertSessionHasErrors('attachments');
+
+    $this->actingAs($user)
+        ->post(route('receiving-receipts.store'), [...receivingReceiptPayload($purchaseOrder, $item), 'attachments' => [$file('big.pdf', 5121)]])
+        ->assertSessionHasErrors('attachments.0');
+
+    expect(ReceivingReceipt::count())->toBe(0);
+
+    $this->actingAs($user)
+        ->post(route('receiving-receipts.store'), [...receivingReceiptPayload($purchaseOrder, $item), 'attachments' => [$file('dr.pdf'), $file('invoice.pdf')]])
+        ->assertSessionHasNoErrors();
+
+    $documents = ReceivingReceipt::firstOrFail()->documents;
+
+    expect($documents->pluck('original_filename')->sort()->values()->all())->toBe(['dr.pdf', 'invoice.pdf']);
+
+    foreach ($documents as $document) {
+        Storage::disk('local')->assertExists($document->stored_path);
+    }
+});
+
+test('attachments on a new receipt need the document upload permission', function () {
+    Storage::fake('local');
+    $user = userWithPermissions('receiving-receipts.create');
+    [, , $purchaseOrder, $item] = receivingReceiptPurchaseOrder($user);
+
+    $this->actingAs($user)
+        ->post(route('receiving-receipts.store'), [...receivingReceiptPayload($purchaseOrder, $item), 'attachments' => [UploadedFile::fake()->create('dr.pdf', 100, 'application/pdf')]])
+        ->assertSessionHasErrors('attachments');
+
+    expect(ReceivingReceipt::count())->toBe(0);
 });

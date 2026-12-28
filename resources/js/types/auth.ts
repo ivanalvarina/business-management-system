@@ -27,6 +27,19 @@ export type CompanyContext = {
     options: CompanyContextCompany[];
 };
 
+export type AppNotification = {
+    id: string;
+    title: string;
+    message: string;
+    read: boolean;
+    created_at: string | null;
+};
+
+export type NotificationSummary = {
+    unread_count: number;
+    recent: AppNotification[];
+};
+
 export type Passkey = {
     id: number;
     name: string;

@@ -5,6 +5,7 @@ namespace App\Http\Middleware;
 use App\Models\Company;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Middleware;
 
@@ -95,6 +96,21 @@ class HandleInertiaRequests extends Middleware
                     ->all() ?? [],
             ],
             'companyContext' => $companyContext,
+            'notifications' => fn (): ?array => $user === null ? null : [
+                'unread_count' => $user->unreadNotifications()->count(),
+                'recent' => $user->notifications()
+                    ->latest()
+                    ->limit(10)
+                    ->get()
+                    ->map(fn (DatabaseNotification $notification): array => [
+                        'id' => $notification->id,
+                        'title' => $notification->data['title'] ?? '',
+                        'message' => $notification->data['message'] ?? '',
+                        'read' => $notification->read_at !== null,
+                        'created_at' => $notification->created_at?->diffForHumans(),
+                    ])
+                    ->all(),
+            ],
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];
     }

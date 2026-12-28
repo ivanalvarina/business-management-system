@@ -100,6 +100,33 @@ test('vendor code category and company relationships must be valid and unique', 
         ->assertSessionHasErrors('vendor_category_id');
 });
 
+test('vendor names cannot be duplicated, ignoring case and spaces', function () {
+    $admin = userWithPermissions(['vendors.create', 'vendors.edit', 'companies.access-all']);
+    $company = Company::factory()->create();
+    $category = VendorCategory::factory()->create();
+    $meralco = Vendor::factory()->create(['vendor_name' => 'Meralco']);
+    $maynilad = Vendor::factory()->create(['vendor_name' => 'Maynilad']);
+    $payload = [
+        'vendor_code' => 'VEN-NEW',
+        'vendor_name' => '  MERALCO ',
+        'vendor_category_id' => $category->id,
+        'status' => Vendor::STATUS_ACTIVE,
+        'company_ids' => [$company->id],
+    ];
+
+    $this->actingAs($admin)
+        ->post(route('vendors.store'), $payload)
+        ->assertSessionHasErrors(['vendor_name' => 'A vendor with this name already exists.']);
+
+    $this->actingAs($admin)
+        ->put(route('vendors.update', $maynilad), [...$payload, 'vendor_code' => $maynilad->vendor_code])
+        ->assertSessionHasErrors('vendor_name');
+
+    $this->actingAs($admin)
+        ->put(route('vendors.update', $meralco), [...$payload, 'vendor_code' => $meralco->vendor_code, 'vendor_name' => 'Meralco'])
+        ->assertSessionDoesntHaveErrors('vendor_name');
+});
+
 test('scoped users only see and access vendors for their companies', function () {
     $user = userWithPermissions('vendors.view');
     $assignedCompany = Company::factory()->create();

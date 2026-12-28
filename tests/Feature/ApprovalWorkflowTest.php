@@ -8,6 +8,7 @@ use App\Models\PurchaseOrder;
 use App\Models\PurchaseRequest;
 use App\Models\Quotation;
 use App\Models\User;
+use App\Notifications\DocumentApprovalNotification;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
 
@@ -85,6 +86,53 @@ test('purchase requests go through the workflow steps in order', function () {
         ->assertRedirect();
 
     expect($purchaseRequest->fresh()->status)->toBe(PurchaseRequest::STATUS_APPROVED);
+});
+
+test('a step with a specific approver only lets that user decide, until they can no longer act', function () {
+    $company = Company::factory()->create();
+    $namedApprover = approverWithRole($company, 'Finance');
+    $otherFinance = approverWithRole($company, 'Finance');
+    workflowWithSteps('purchase_request', ['Finance'])->steps()->update(['approver_id' => $namedApprover->id]);
+    $purchaseRequest = submittedPurchaseRequest($company);
+
+    expect($purchaseRequest->pendingApproval()->approver_id)->toBe($namedApprover->id);
+
+    $this->actingAs($otherFinance)
+        ->patch(route('purchase-requests.approve', $purchaseRequest))
+        ->assertForbidden();
+
+    $namedApprover->update(['is_active' => false]);
+
+    $this->actingAs($otherFinance)
+        ->patch(route('purchase-requests.approve', $purchaseRequest))
+        ->assertRedirect();
+
+    expect($purchaseRequest->fresh()->status)->toBe(PurchaseRequest::STATUS_APPROVED);
+});
+
+test('the specific approver of a step must hold the step role', function () {
+    $admin = userWithPermissions(['approval-workflows.view', 'approval-workflows.create']);
+    $company = Company::factory()->create();
+    $finance = approverWithRole($company, 'Finance');
+    $departmentHead = approverWithRole($company, 'Department Head');
+    $payload = [
+        'name' => 'PR approval',
+        'document_type' => 'purchase_request',
+        'is_active' => true,
+        'steps' => [['name' => 'Finance', 'role_id' => Role::findByName('Finance', 'web')->id, 'approver_id' => $departmentHead->id]],
+    ];
+
+    $this->actingAs($admin)
+        ->post(route('admin.approval-workflows.store'), $payload)
+        ->assertSessionHasErrors(['steps.0.approver_id' => 'The approver must be an active user with the step role.']);
+
+    $payload['steps'][0]['approver_id'] = $finance->id;
+
+    $this->actingAs($admin)
+        ->post(route('admin.approval-workflows.store'), $payload)
+        ->assertRedirect(route('admin.approval-workflows.index'));
+
+    expect(ApprovalWorkflow::firstOrFail()->steps->first()->approver_id)->toBe($finance->id);
 });
 
 test('creators and users outside the company cannot approve even with the step role', function () {
@@ -269,4 +317,109 @@ test('roles used in a workflow step cannot be deleted', function () {
         ->assertRedirect();
 
     expect(Role::whereKey($finance->id)->exists())->toBeTrue();
+});
+
+test('submitting notifies only the people who can approve the current step', function () {
+    $company = Company::factory()->create();
+    workflowWithSteps('purchase_request', ['Finance']);
+    $finance = approverWithRole($company, 'Finance');
+    $otherCompanyFinance = approverWithRole(Company::factory()->create(), 'Finance');
+    $otherRole = approverWithRole($company, 'Department Head');
+
+    $purchaseRequest = submittedPurchaseRequest($company);
+
+    $notification = $finance->notifications()->sole();
+
+    expect($notification->data)->toMatchArray([
+        'kind' => DocumentApprovalNotification::KIND_APPROVAL_REQUESTED,
+        'url' => route('purchase-requests.show', $purchaseRequest, absolute: false),
+    ])
+        ->and($notification->data['message'])->toContain($purchaseRequest->pr_no)
+        ->and($otherCompanyFinance->notifications()->count())->toBe(0)
+        ->and($otherRole->notifications()->count())->toBe(0)
+        ->and(User::findOrFail($purchaseRequest->created_by)->notifications()->count())->toBe(0);
+});
+
+test('approving a step notifies the next approver, and the final decision notifies the creator', function () {
+    $company = Company::factory()->create();
+    workflowWithSteps('purchase_request', ['Department Head', 'Finance']);
+    $departmentHead = approverWithRole($company, 'Department Head');
+    $finance = approverWithRole($company, 'Finance');
+    $purchaseRequest = submittedPurchaseRequest($company);
+    $creator = User::findOrFail($purchaseRequest->created_by);
+
+    expect($finance->notifications()->count())->toBe(0);
+
+    $this->actingAs($departmentHead)->patch(route('purchase-requests.approve', $purchaseRequest))->assertRedirect();
+
+    expect($finance->notifications()->count())->toBe(1)
+        ->and($creator->notifications()->count())->toBe(0);
+
+    $this->actingAs($finance)->patch(route('purchase-requests.approve', $purchaseRequest))->assertRedirect();
+
+    expect($creator->notifications()->sole()->data['kind'])->toBe(DocumentApprovalNotification::KIND_APPROVED);
+
+    $rejectedRequest = submittedPurchaseRequest($company, $creator);
+
+    $this->actingAs($departmentHead)
+        ->patch(route('purchase-requests.reject', $rejectedRequest), ['remarks' => 'Over budget'])
+        ->assertRedirect();
+
+    $rejection = $creator->notifications()->where('data->kind', DocumentApprovalNotification::KIND_REJECTED)->sole();
+
+    expect($rejection->data['message'])->toContain('Over budget');
+});
+
+test('a step with a specific approver notifies only that approver', function () {
+    $company = Company::factory()->create();
+    $namedApprover = approverWithRole($company, 'Finance');
+    $otherFinance = approverWithRole($company, 'Finance');
+    workflowWithSteps('purchase_request', ['Finance'])->steps()->update(['approver_id' => $namedApprover->id]);
+
+    submittedPurchaseRequest($company);
+
+    expect($namedApprover->notifications()->count())->toBe(1)
+        ->and($otherFinance->notifications()->count())->toBe(0);
+});
+
+test('opening a notification marks it read and goes to the document; users only reach their own', function () {
+    $company = Company::factory()->create();
+    workflowWithSteps('purchase_request', ['Finance']);
+    $finance = approverWithRole($company, 'Finance');
+    $otherUser = approverWithRole($company, 'Department Head');
+    $purchaseRequest = submittedPurchaseRequest($company);
+    $notification = $finance->notifications()->sole();
+
+    $this->actingAs($otherUser)
+        ->patch(route('notifications.read', $notification->id))
+        ->assertNotFound();
+
+    $this->actingAs($finance)
+        ->patch(route('notifications.read', $notification->id))
+        ->assertRedirect(route('purchase-requests.show', $purchaseRequest, absolute: false));
+
+    expect($notification->fresh()->read_at)->not->toBeNull();
+
+    submittedPurchaseRequest($company);
+
+    $this->actingAs($finance)
+        ->patch(route('notifications.read-all'))
+        ->assertRedirect();
+
+    expect($finance->unreadNotifications()->count())->toBe(0);
+});
+
+test('without a workflow, users with the module approve permission are notified', function () {
+    $company = Company::factory()->create();
+    $approver = userWithPermissions('purchase-requests.approve');
+    $company->users()->attach($approver);
+    $outsideApprover = userWithPermissions('purchase-requests.approve');
+    $roleApprover = approverWithRole($company, 'Purchasing');
+    Role::findByName('Purchasing', 'web')->givePermissionTo('purchase-requests.approve');
+
+    submittedPurchaseRequest($company);
+
+    expect($approver->notifications()->count())->toBe(1)
+        ->and($roleApprover->notifications()->count())->toBe(1)
+        ->and($outsideApprover->notifications()->count())->toBe(0);
 });

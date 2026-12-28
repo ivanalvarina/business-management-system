@@ -27,14 +27,14 @@ class ApprovalWorkflow extends Model
     /**
      * Documents that can go through an approval workflow.
      *
-     * @return array<string, array{label: string, model: class-string<Model>, permission: string}>
+     * @return array<string, array{label: string, model: class-string<Model>, permission: string, number: string, route: string}>
      */
     public static function documentTypes(): array
     {
         return [
-            'purchase_request' => ['label' => 'Purchase Request', 'model' => PurchaseRequest::class, 'permission' => 'purchase-requests'],
-            'purchase_order' => ['label' => 'Purchase Order', 'model' => PurchaseOrder::class, 'permission' => 'purchase-orders'],
-            'quotation' => ['label' => 'Quotation', 'model' => Quotation::class, 'permission' => 'quotations'],
+            'purchase_request' => ['label' => 'Purchase Request', 'model' => PurchaseRequest::class, 'permission' => 'purchase-requests', 'number' => 'pr_no', 'route' => 'purchase-requests.show'],
+            'purchase_order' => ['label' => 'Purchase Order', 'model' => PurchaseOrder::class, 'permission' => 'purchase-orders', 'number' => 'po_no', 'route' => 'purchase-orders.show'],
+            'quotation' => ['label' => 'Quotation', 'model' => Quotation::class, 'permission' => 'quotations', 'number' => 'quotation_no', 'route' => 'quotations.show'],
         ];
     }
 

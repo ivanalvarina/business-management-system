@@ -432,9 +432,20 @@ const printPage = () => window.print();
 </template>
 
 <style>
+/*
+ * Our own page number in the lower right. Once a page margin box like this is set,
+ * Chrome / Edge (131+) drop their own header (date, title) and footer (URL).
+ */
 @page {
     size: A4;
     margin: 10mm;
+
+    @bottom-right {
+        content: 'Page ' counter(page) ' of ' counter(pages);
+        font-family: Arial, sans-serif;
+        font-size: 8pt;
+        color: #555;
+    }
 }
 
 /* Keep the amber fills and red text when printing / saving as PDF */

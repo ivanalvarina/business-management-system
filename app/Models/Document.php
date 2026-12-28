@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\MorphTo;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Str;
 
 /**
  * @property int $id
@@ -29,6 +30,17 @@ class Document extends Model
 {
     /** @use HasFactory<DocumentFactory> */
     use HasFactory;
+
+    /**
+     * Keeps only safe characters of an uploaded file's name, for display and download.
+     */
+    public static function safeFilename(string $filename): string
+    {
+        $basename = pathinfo($filename, PATHINFO_BASENAME);
+        $clean = trim((string) preg_replace('/[^\w.\- ()]/', '_', $basename));
+
+        return Str::limit($clean === '' ? 'document' : $clean, 255, '');
+    }
 
     /**
      * @return MorphTo<Model, $this>

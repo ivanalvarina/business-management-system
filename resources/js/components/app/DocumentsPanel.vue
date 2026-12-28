@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { useForm, router } from '@inertiajs/vue3';
 import { Download, Trash2, Upload } from '@lucide/vue';
-import { ref } from 'vue';
+import { computed, ref } from 'vue';
 import DocumentController from '@/actions/App/Http/Controllers/DocumentController';
 import InputError from '@/components/InputError.vue';
 import { Button } from '@/components/ui/button';
@@ -9,7 +9,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 
-type DocumentRecord = {
+export type DocumentRecord = {
     id: number;
     document_type: string;
     original_filename: string;
@@ -29,9 +29,19 @@ const props = defineProps<{
         download: boolean;
         delete: boolean;
     };
+    /** Hides the upload form once this many files are attached. */
+    maxFiles?: number;
+    hint?: string;
 }>();
 
 const fileInput = ref<HTMLInputElement | null>(null);
+
+const canUploadMore = computed(
+    () =>
+        props.can.upload &&
+        (props.maxFiles === undefined ||
+            props.documents.length < props.maxFiles),
+);
 
 const form = useForm<{
     documentable_type: string;
@@ -94,10 +104,13 @@ const deleteDocument = (document: DocumentRecord) => {
     <Card>
         <CardHeader>
             <CardTitle>Documents</CardTitle>
+            <p v-if="hint" class="text-sm text-muted-foreground">
+                {{ hint }}
+            </p>
         </CardHeader>
         <CardContent class="space-y-4">
             <form
-                v-if="can.upload"
+                v-if="canUploadMore"
                 class="grid gap-3 rounded-lg border p-4 lg:grid-cols-[180px_180px_1fr_auto]"
                 @submit.prevent="submit"
             >

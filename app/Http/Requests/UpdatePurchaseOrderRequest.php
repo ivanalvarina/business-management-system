@@ -40,12 +40,20 @@ class UpdatePurchaseOrderRequest extends FormRequest
             'items.*.product_service_id' => ['nullable', 'integer', 'exists:product_services,id'],
             'items.*.purchase_request_item_id' => ['nullable', 'integer', 'exists:purchase_request_items,id'],
             'items.*.description' => ['required', 'string'],
-            'items.*.quantity' => ['required', 'numeric', 'min:0.0001', 'max:999999999.9999'],
+            'items.*.quantity' => ['required', 'numeric', 'decimal:0,2', 'min:0.01', 'max:999999999.99'],
             'items.*.unit' => ['required', 'string', 'max:50'],
             'items.*.unit_price' => ['required', 'numeric', 'decimal:0,2', 'min:0', 'max:9999999999999.99'],
             'items.*.discount' => ['nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:9999999999999.99'],
             'items.*.tax' => ['nullable', 'numeric', 'decimal:0,2', 'min:0', 'max:9999999999999.99'],
         ];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function attributes(): array
+    {
+        return (new StorePurchaseOrderRequest)->attributes();
     }
 
     /**
