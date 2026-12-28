@@ -3,6 +3,7 @@ import { Head, Link } from '@inertiajs/vue3';
 import { Mail, Phone, Printer } from '@lucide/vue';
 import { computed } from 'vue';
 import { Button } from '@/components/ui/button';
+import { fillerRowCount } from '@/lib/print';
 import { show } from '@/routes/purchase-orders';
 
 type PurchaseOrderItem = {
@@ -66,7 +67,10 @@ const props = defineProps<{
 const MIN_ROWS = 13;
 
 const fillerRows = computed(() =>
-    Math.max(0, MIN_ROWS - props.purchaseOrder.items.length),
+    fillerRowCount(
+        MIN_ROWS,
+        props.purchaseOrder.items.map((item) => item.description),
+    ),
 );
 
 const money = (value: string | number) => {
@@ -407,7 +411,7 @@ const printPage = () => window.print();
                 v-if="
                     purchaseOrder.company?.email || purchaseOrder.company?.phone
                 "
-                class="mt-4 border-t-[3px] border-[#f79646] pt-1 text-[10px]"
+                class="mt-4 [break-inside:avoid] border-t-[3px] border-[#f79646] pt-1 text-[10px]"
             >
                 <p>Contact Us To Know More &gt;&gt;</p>
                 <div class="mt-1 flex flex-wrap items-center gap-x-8 gap-y-1">

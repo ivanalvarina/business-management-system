@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Head } from '@inertiajs/vue3';
 import { computed } from 'vue';
+import { fillerRowCount } from '@/lib/print';
 
 type Item = {
     id: number;
@@ -38,7 +39,10 @@ type PurchaseRequest = {
 const props = defineProps<{ purchaseRequest: PurchaseRequest }>();
 
 const fillerRows = computed(() =>
-    Math.max(0, 15 - props.purchaseRequest.items.length),
+    fillerRowCount(
+        15,
+        props.purchaseRequest.items.map((item) => item.description),
+    ),
 );
 const money = (value: string) =>
     Number(value).toLocaleString(undefined, {
